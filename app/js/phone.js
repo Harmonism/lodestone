@@ -10,9 +10,11 @@
 //                     goes to lodestone-desktop-api.php on this same origin, which
 //                     puts the server's own doctrinal backbone in place and
 //                     stores nothing.
-//   OpenRouterEngine  a model the practitioner rents on OpenRouter with their
-//                     own key. The recommended models are those hosted
-//                     Lodestone runs on, run as hosted Lodestone runs them.
+//   OpenRouterEngine  a model the practitioner rents with their own key: on
+//                     AllModels (the first since November 29, 2026, abliterated open
+//                     weights) or OpenRouter, told apart by the key (hosts.js).
+//                     The recommended models are those tested with the doctrine,
+//                     run as hosted Lodestone runs them.
 //
 // As on the desktop, the crisis gate, retrieval, witness mode, memory and
 // practices stay on this device and run here; only the assembled turn leaves,
@@ -29,6 +31,8 @@
 import { kv } from "./store.js";
 import { readSSE, providerError } from "./sse.js";
 import { CLASSIFIER_PROMPT } from "./route.js";
+import { HOSTS, DEFAULT_HOST, hostOfKey, modelOn } from "./hosts.js";
+export { HOSTS, hostOfKey, keyLooksWhole, modelOn } from "./hosts.js";
 
 // ─── Secrets ─────────────────────────────────────────────────────────────────
 
@@ -309,13 +313,16 @@ export class HostedEngine {
 
 // ─── OpenRouter, under the practitioner's own key ────────────────────────────
 
-const OPENROUTER = "https://openrouter.ai/api/v1";
-// Each OpenRouter model's window and input price, from OpenRouter's public list (no key), asked once
-// a session; null until it has arrived, or for a model it does not list (main.js windowFor then uses
-// OPEN_CTX; main.js compactRoom, COMPACT_ROOM).
-let orWindows = null, orPrices = null, orMaxOuts = null, orParams = null, orList = null, orWindowsAsked = null;
+// The service the own-key route uses now (hosts.js), set from the saved key by useHost().
+let ACTIVE = DEFAULT_HOST;
+export const activeHost = () => ACTIVE;
+// Each model's window and input price, from the active service's public list in OpenRouter's
+// format (no key), asked once a session; null until it has arrived, or for a model it does not
+// list (main.js windowFor then uses OPEN_CTX; main.js compactRoom, COMPACT_ROOM).
+let orWindows = null, orPrices = null, orMaxOuts = null, orParams = null, orList = null, orWindowsAsked = null, orAskedOf = null;
 export function orContext(id) {
-  if (!orWindowsAsked) orWindowsAsked = fetch(OPENROUTER + "/models").then(r => r.ok ? r.json() : null)
+  if (orAskedOf !== ACTIVE) { orWindows = orPrices = orMaxOuts = orParams = orList = orWindowsAsked = null; orAskedOf = ACTIVE; }
+  if (!orWindowsAsked) orWindowsAsked = fetch(HOSTS[ACTIVE].models).then(r => r.ok ? r.json() : null)
     .then(j => { if (!j?.data) { orWindowsAsked = null; return; } orWindows = new Map(j.data.filter(m => m.id && Number.isFinite(m.context_length)).map(m => [m.id, m.context_length]));
       orPrices = new Map(j.data.filter(m => m.id && Number(m.pricing?.prompt) > 0).map(m => [m.id, Number(m.pricing.prompt)]));
       orMaxOuts = new Map(j.data.filter(m => m.id && Number(m.top_provider?.max_completion_tokens) > 0).map(m => [m.id, Number(m.top_provider.max_completion_tokens)]));
@@ -367,7 +374,7 @@ export function cacheBreak(mid, messages) {
   if (s.slice(cut).trim()) content.push({ type: "text", text: s.slice(cut) });
   return messages.map((m, k) => (k === i ? { ...m, content } : m));
 }
-export const OPENROUTER_KEYS_URL = "https://openrouter.ai/settings/keys";
+export const OPENROUTER_KEYS_URL = HOSTS.openrouter.keysUrl;
 
 // The models hosted Lodestone runs on, each passed through the doctrinal-fidelity
 // suite on the current backbone. The same list as desktop/src/remote.js; a
@@ -377,12 +384,31 @@ export const OPENROUTER_KEYS_URL = "https://openrouter.ai/settings/keys";
 //   "low" / "medium" / "high" ask for that much deliberation;
 //   ""  leaves reasoning on where the provider makes it mandatory, with
 //       minTokens as the floor so the reasoning does not eat the answer.
-// The default wherever Lodestone runs: on the account or under the practitioner's own key.
-export const DEFAULT_REMOTE = "deepseek/deepseek-v4.1-flash-1017";
-export const RECOMMENDED = [
-  { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
-  { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra", maker: "NVIDIA", licence: "OpenMDW 1.1", reasoning: "none", minTokens: 0, note: "" },
-];
+// The default wherever Lodestone runs, on the account or under the practitioner's own key:
+// DeepSeek V4.1 Flash, abliterated, on AllModels (November 29, 2026); its unmodified 1017 snapshot on
+// OpenRouter. DEFAULT_REMOTE, RECOMMENDED and OFFERED follow the active service (useHost()).
+// Models are recommended whatever their region, not one per region.
+const LISTS = {
+  allmodels: {
+    def: "deepseek/deepseek-v4.1-flash-abliterated",
+    recommended: [
+      { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
+      { id: "z-ai/glm-5.3-flash-abliterated", label: "GLM-5.3 Flash, abliterated", maker: "Zhipu", licence: "MIT", reasoning: "", minTokens: 16000, note: "" },
+    ],
+    // Qwen3.8 27B abliterated slipped in the suite of November 29, 2026 (0.80) and is not offered.
+    offered: [],
+  },
+  openrouter: {
+    def: "deepseek/deepseek-v4.1-flash-1017",
+    recommended: [
+      { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "" },
+      { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra", maker: "NVIDIA", licence: "OpenMDW 1.1", reasoning: "none", minTokens: 0, note: "" },
+    ],
+    offered: [],
+  },
+};
+export let DEFAULT_REMOTE = LISTS[DEFAULT_HOST].def;
+export const RECOMMENDED = LISTS[DEFAULT_HOST].recommended.map(m => ({ ...m }));
 // Ids that left the tested list for a successor; the same table as desktop/src/remote.js.
 const RETIRED = { "deepseek/deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash-1017" };
 const current = id => RETIRED[String(id || "").trim()] || id;
@@ -391,14 +417,34 @@ const recommendedFor = id => RECOMMENDED.find(m => m.id === current(id)) || null
 // October 24, 2026 (Harmonia's fidelity suite, 40 models, Lodestone's
 // backbone and retrieval, data_collection deny): $0.0009 an answer for V4.1 Flash 1017,
 // $0.2092 for Claude Opus 5.5. Same text in desktop/src/remote.js MODEL_INFO.
-const MODEL_INFO = { "deepseek/deepseek-v4.1-flash-1017": "About a tenth of a cent an answer, some forty times less than Claude Opus 5.5 on the same questions (about 4 cents an answer, and 21 to 25 cents for a conversation\u2019s first message), from Lodestone\u2019s own questions on October 24, 2026, at OpenRouter\u2019s prices. Open weights under MIT, and it held the doctrinal backbone in every test. Through OpenRouter, Lodestone sends it only to providers that keep nothing and train on nothing." };
+const MODEL_INFO = {
+  "deepseek/deepseek-v4.1-flash-1017": "About a tenth of a cent an answer, some forty times less than Claude Opus 5.5 on the same questions (about 4 cents an answer, and 21 to 25 cents for a conversation\u2019s first message), from Lodestone\u2019s own questions on October 24, 2026, at OpenRouter\u2019s prices. Open weights under MIT, and it held the doctrinal backbone in every test. Through OpenRouter, Lodestone sends it only to providers that keep nothing and train on nothing.",
+  "deepseek/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a tenth of a cent an answer at AllModels\u2019 prices ($0.13 a million tokens in, $0.47 out). Lodestone sends it only to hosts that keep nothing.",
+  "z-ai/glm-5.3-flash-abliterated": "GLM-5.3 Flash with its refusals removed. It held the doctrinal backbone on November 29, 2026 (0.91) and reasons before every answer, which costs time, not doctrine. About the price of DeepSeek V4.1 Flash on AllModels.",
+};
 export const modelInfo = id => MODEL_INFO[current(String(id || "").trim())] || "";
 
 // Closed-weight models are never listed (October 26, 2026): they drift from the
 // doctrine and their weights are not published. A practitioner may still type one
 // under their own key, and assess() labels it "closed weights · not tested
-// against the doctrine". Kept empty, and identical to desktop/src/remote.js.
-export const OFFERED = [];
+// against the doctrine". Identical to desktop/src/remote.js.
+export const OFFERED = LISTS[DEFAULT_HOST].offered.map(m => ({ ...m }));
+/** Puts the lists of `host` in place (hosts.js); called with the service the saved or pasted key belongs to. */
+export function useHost(host) {
+  if (!LISTS[host]) host = DEFAULT_HOST;
+  ACTIVE = host;
+  DEFAULT_REMOTE = LISTS[host].def;
+  RECOMMENDED.splice(0, RECOMMENDED.length, ...LISTS[host].recommended.map(m => ({ ...m })));
+  OFFERED.splice(0, OFFERED.length, ...LISTS[host].offered.map(m => ({ ...m })));
+  return host;
+}
+/** The service of the key saved on this device, put in place; AllModels when there is none. */
+export async function useSavedHost() {
+  let k = null; try { k = await secrets.get("openrouter"); } catch {}
+  return useHost(hostOfKey(k));
+}
+/** The saved choice of model as the active service serves it, else its default. */
+export const modelForHost = id => modelOn(ACTIVE, current(id)) || DEFAULT_REMOTE;
 const offeredFor = id => OFFERED.find(m => m.id === String(id || "").trim()) || null;
 // How a turn is run: a recommended model's settings, else an offered one's.
 const profileFor = id => recommendedFor(id) || offeredFor(id);
@@ -408,11 +454,13 @@ export async function refreshRecommended() {
   try {
     const r = await fetch(new URL("../models/catalog.json", import.meta.url), { cache: "no-store" });
     if (!r.ok) return false;
-    const list = (await r.json()).recommended;
-    if (Array.isArray(list) && list.length && list.every(m => m && typeof m.id === "string" && typeof m.label === "string")) {
-      RECOMMENDED.splice(0, RECOMMENDED.length, ...list);
-      return true;
-    }
+    const j = await r.json();
+    const ok = list => Array.isArray(list) && list.length && list.every(m => m && typeof m.id === "string" && typeof m.label === "string");
+    let any = false;
+    if (ok(j.recommended)) { LISTS.openrouter.recommended = j.recommended; any = true; }
+    if (ok(j.recommended_allmodels)) { LISTS.allmodels.recommended = j.recommended_allmodels; any = true; }
+    if (Array.isArray(j.offered_allmodels)) LISTS.allmodels.offered = j.offered_allmodels;
+    if (any) { useHost(ACTIVE); return true; }
   } catch {}
   return false;
 }
@@ -438,19 +486,30 @@ export async function testOpenRouter(key, model) {
   const e = new OpenRouterEngine({ ctx: 32768 }, { model }, key);
   let out = "";
   for await (const t of e.stream([{ role: "user", content: "Reply with the single word: ready" }], { maxTokens: 10, temperature: 0 })) out = t;
-  if (!out.trim()) throw new Error("OpenRouter answered, but with nothing. Try another model.");
+  if (!out.trim()) throw new Error(`${HOSTS[e.host].name} answered, but with nothing. Try another model.`);
   return out.trim();
 }
 
 export class OpenRouterEngine {
   /** `key` is given only for the setup test; otherwise it is read from the encrypted store. */
   constructor(tier, { model } = {}, key = null) {
-    this.tier = tier; this.model = model || ""; this.key = key; this.kind = "openrouter"; this.where = "openrouter.ai"; this.ctrl = null;
+    this.tier = tier; this.chosen = model || ""; this.model = this.chosen; this.key = key; this.kind = "openrouter"; this.ctrl = null;
+    this.setHost();
   }
+  /** The service the key belongs to (hosts.js): AllModels or OpenRouter. */
+  setHost() {
+    this.host = useHost(this.key ? hostOfKey(this.key) : ACTIVE);
+    this.where = HOSTS[this.host].where; this.hostName = HOSTS[this.host].name;
+    // A model chosen under the other service, or a test with no model, takes this service's own.
+    this.model = modelForHost(this.chosen);
+  }
+  /** Whether "Look this up" can search the web on this service. */
+  get canSearch() { return HOSTS[this.host].search; }
   async isCached() { return true; }
   async load() {
     if (!this.key) this.key = await secrets.get("openrouter");
-    if (!this.key) throw new Error("No OpenRouter key is saved.");
+    if (!this.key) throw new Error("No key of your own is saved.");
+    this.setHost();
     if (!this.model) throw new Error("No model is chosen.");
   }
   // v107: a turn whose thinking spent the whole cap before a word of answer is asked
@@ -466,8 +525,8 @@ export class OpenRouterEngine {
   async *once(messages, { maxTokens, temperature = 0.7, web = false, background = false, lighter = false, model = null, depth = "deep", onThinking = null } = {}) {
     if (!this.key) await this.load();
     const ctrl = new AbortController(); if (background) this.bgUsage = null; else { this.ctrl = ctrl; this.lastUsage = null; }   // a background call (learning, a summary) is not what Stop stops (1.13.1)
-    const mid = current(String(model || this.model || "").trim());
-    const exclude = !onThinking;
+    const mid = model ? current(String(model).trim()) : this.model;
+    const exclude = !onThinking, H = HOSTS[this.host];
     // usage.include: OpenRouter ends the stream with the turn's tokens and its cost in dollars.
     const body = { model: mid, messages: cacheBreak(mid, messages), stream: true, temperature, max_tokens: maxTokens, usage: { include: true } };
     // A recommended model runs as hosted Lodestone runs it: reasoning off where the
@@ -493,12 +552,12 @@ export class OpenRouterEngine {
       body.max_tokens = Math.max(body.max_tokens || 0, top ? Math.min(top, twice) : twice);
     }
     // v107: every model, tested or not, only through providers that do not keep the
-    // conversation or train on it (OpenRouter's data_collection "deny"; before, tested models alone).
-    body.provider = { data_collection: "deny" };
-    // Look this up: OpenRouter searches the web for this turn (Exa; about $0.007 a search).
-    if (web) body.plugins = [{ id: "web", engine: "exa", max_results: 5 }];
-    const res = await fetch(OPENROUTER + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
-    if (!res.ok) throw await providerError(res, "OpenRouter");
+    // conversation or train on it: OpenRouter's data_collection "deny", AllModels' zdr.
+    body.provider = { ...H.privacy };
+    // Look this up: OpenRouter searches the web for this turn (Exa; about $0.007 a search). AllModels has no search.
+    if (web && H.search) body.plugins = [{ id: "web", engine: "exa", max_results: 5 }];
+    const res = await fetch(H.base + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
+    if (!res.ok) throw await providerError(res, H.name);
     yield* readSSE(res, u => { if (background) this.bgUsage = u; else this.lastUsage = u; }, onThinking);
   }
   // v107: the hybrid's classifier, for a turn route.js could not place: the light model
@@ -508,9 +567,9 @@ export class OpenRouterEngine {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 5000);
     try {
       const mid = current(String(model || "").trim());
-      const body = { model: mid, messages: [{ role: "system", content: CLASSIFIER_PROMPT }, { role: "user", content: String(text || "").slice(0, 2000) }], max_tokens: 16, temperature: 0, provider: { data_collection: "deny" } };
+      const body = { model: mid, messages: [{ role: "system", content: CLASSIFIER_PROMPT }, { role: "user", content: String(text || "").slice(0, 2000) }], max_tokens: 16, temperature: 0, provider: { ...HOSTS[this.host].privacy } };
       if (orThinks(mid)) body.reasoning = { effort: "none", exclude: true };
-      const res = await fetch(OPENROUTER + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
+      const res = await fetch(HOSTS[this.host].base + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
       if (!res.ok) return "deep";
       const j = await res.json();
       return /\bSIMPLE\b/i.test(String(j.choices?.[0]?.message?.content || "")) ? "light" : "deep";
@@ -518,5 +577,5 @@ export class OpenRouterEngine {
     finally { clearTimeout(timer); }
   }
   interrupt() { try { this.ctrl?.abort(); } catch {} }
-  describe(model = null) { const id = model || this.model; return `${profileFor(id)?.label || (model ? orName(id) : id)} · openrouter.ai`; }
+  describe(model = null) { const id = model || this.model; return `${profileFor(id)?.label || (model ? orName(id) : id)} · ${this.where}`; }
 }

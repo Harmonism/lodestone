@@ -870,9 +870,10 @@ handle("sync-call", async (e, method, query, body) => {
     return { ok: false, code: "network", message: `harmonism.io could not be reached (${message}). Lodestone will sync when you are back online.` };
   }
 }, { app: true });
-// The OpenRouter key, when the practitioner ticks it: sent from the keychain,
-// and a key from another device taken in only where no other provider's is saved.
-const isOpenRouter = c => !!c && remote.normalize(c).preset === "openrouter";
+// The own key (AllModels or OpenRouter), when the practitioner ticks it: sent from
+// the keychain, and a key from another device taken in only where no other provider's is saved.
+const isOpenRouter = c => !!c && ["openrouter", "allmodels"].includes(remote.normalize(c).preset);
+const presetOfKey = k => (/^sk_(live|test)_/.test(k) ? "allmodels" : "openrouter");
 // Website Lodestone's memory, held by the practitioner: the Wisdom Canon
 // and the learning jobs run on it at harmonism.io for one request each. The
 // window sends the memory; this carries it under the account's sign-in.
@@ -980,7 +981,7 @@ handle("sync-local", async (e, method, query, body) => {
 handle("sync-key-get", async () => isOpenRouter(byok()) ? remoteKey.get() : null, { app: true });
 handle("sync-key-set", async (e, key) => {
   key = String(key || "").trim();
-  if (!/^sk-or-[A-Za-z0-9_-]{20,}$/.test(key)) return false;
+  if (!/^sk-or-[A-Za-z0-9_-]{20,}$|^sk_(live|test)_[A-Za-z0-9]{20,}$/.test(key)) return false;
   const b = byok();
   if (b && !isOpenRouter(b)) return false;
   if (b && remoteKey.get() === key) return true;
@@ -989,8 +990,8 @@ handle("sync-key-set", async (e, key) => {
     if (cfg.remote && !isHosted(cfg.remote)) cfg.remote.key = enc;
     if (cfg.remoteSaved && !isHosted(cfg.remoteSaved)) cfg.remoteSaved.key = enc;
   } else {
-    const p = remote.PRESETS.openrouter;
-    cfg.remoteSaved = { preset: "openrouter", kind: p.kind, baseUrl: p.baseUrl, model: p.model, key: enc };
+    const preset = presetOfKey(key), p = remote.PRESETS[preset];
+    cfg.remoteSaved = { preset, kind: p.kind, baseUrl: p.baseUrl, model: p.model, key: enc };
   }
   saveCfg();
   return true;

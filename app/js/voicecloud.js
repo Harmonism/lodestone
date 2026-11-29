@@ -79,7 +79,8 @@ export function chooseRoute(family, have, conv) {
 
 /** Which provider a conversation route offers for writing out recordings: "openrouter", "account", or null. */
 export function providerOf(engine) {
-  return engine?.kind === "openrouter" ? "openrouter" : engine?.kind === "hosted" ? "account" : null;
+  // An own key on AllModels has no voices: the conversation's route reads nothing aloud there.
+  return engine?.kind === "openrouter" ? (engine.host === "allmodels" ? null : "openrouter") : engine?.kind === "hosted" ? "account" : null;
 }
 export const PROVIDER_LABEL = { openrouter: "OpenRouter", account: "harmonism.io", xai: "xAI", openai: "OpenAI" };
 

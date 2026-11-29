@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Lodestone",
-  "version": "2.2.16",
+  "version": "2.2.17",
   "description": "Summarize any page, absorb it, or ask for its Harmonist reading, then keep talking with Lodestone beside the page.",
   "browser_specific_settings": {
     "gecko": {
@@ -59,6 +59,7 @@
     "https://www.harmonism.io/*"
   ],
   "optional_host_permissions": [
+    "https://api.allmodels.io/*",
     "https://openrouter.ai/*"
   ]
 }

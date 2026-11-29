@@ -30,6 +30,7 @@ import * as store from "./store.js";
 import { Sync, mergeState } from "./sync.js";
 import { wire } from "./syncwire.js";
 import { hosted, secrets } from "./phone.js";
+import { HOSTS, hostOfKey, modelOn } from "./hosts.js";
 import { isHPCode, parseHP } from "./hp.js";
 
 export const COMPANION = "companion";        // kv: { state, blocks, at }
@@ -361,21 +362,22 @@ export async function freshen() {
 // ─── a turn ──────────────────────────────────────────────────────────────────
 
 // ─── the practitioner's own key (October 24, 2026) ──────────────────────────
-// Where this browser's Lodestone thinks with an OpenRouter key of the
-// practitioner's own, the Sprite and the extension use it too: harmonism.io
-// builds the turn as always and hands back the request (companion-api.php,
-// byok), and it goes from here to OpenRouter under the key, which never reaches
-// harmonism.io. Nothing is drawn from the daily allowance.
-const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
+// Where this browser's Lodestone thinks with a key of the practitioner's own
+// (AllModels or OpenRouter, hosts.js), the Sprite and the extension use it
+// too: harmonism.io builds the turn as always and hands back the request
+// (companion-api.php, byok), and it goes from here to the key's own service, which
+// never reaches harmonism.io. Nothing is drawn from the daily allowance.
 
 /** The key to answer with, or null: saved here, and chosen as where Lodestone thinks (the extension, which has no such choice, needs the permission to reach OpenRouter). */
 export async function byokKey() {
   try {
-    if (globalThis.chrome?.permissions?.contains && !(await chrome.permissions.contains({ origins: ["https://openrouter.ai/*"] }))) return null;
     const st = await store.kv.get("settings").catch(() => null);
     if (st?.tier && st.tier !== "openrouter") return null;
     const k = await secrets.get("openrouter");
-    return typeof k === "string" && k.trim() ? k.trim() : null;
+    if (!(typeof k === "string" && k.trim())) return null;
+    const origin = new URL(HOSTS[hostOfKey(k)].base).origin + "/*";
+    if (globalThis.chrome?.permissions?.contains && !(await chrome.permissions.contains({ origins: [origin] }))) return null;
+    return k.trim();
   } catch { return null; }
 }
 export const byokReady = async () => !!(await byokKey());
@@ -392,8 +394,8 @@ export async function byokModel() {
 /** Sets, from the website's Sprite, the key and model this browser's Lodestone answers under: the same settings Settings → Model writes in the app. A blank key keeps the saved one. */
 export async function setByok({ key = "", model = "" } = {}) {
   key = String(key || "").trim(); model = String(model || "").trim();
-  if (!key && !(await secrets.get("openrouter"))) throw new Error("Paste your OpenRouter key.");
-  if (!model) throw new Error("Name the model, as OpenRouter lists it (maker/model).");
+  if (!key && !(await secrets.get("openrouter"))) throw new Error("Paste your AllModels or OpenRouter key.");
+  if (!model) throw new Error("Name the model, as the service lists it (maker/model).");
   if (key) await secrets.set("openrouter", key);
   const st = (await store.kv.get("settings").catch(() => null)) || {};
   await store.kv.set("settings", { ...st, tier: "openrouter", remote: { tier: "openrouter", model } });
@@ -409,27 +411,35 @@ export async function clearByok() {
   }
 }
 
-/** harmonism.io builds the request for a model on its own list; under the key, the practitioner's chosen model answers it instead. The hosts and reasoning pinned for a listed model do not carry to another. */
-async function underOwnModel(req) {
-  const m = await byokModel();
-  if (!m || !req || req.model === m) return req;
-  const out = { ...req, model: m, reasoning: { exclude: true } };
-  if (out.provider) { const { only, ...rest } = out.provider; out.provider = rest; }
+/**
+ * harmonism.io builds the request for a model on its own list; under the key, the practitioner's
+ * chosen model answers it instead, as the key's service names it (hosts.js modelOn), else that
+ * service's default. The hosts and reasoning pinned for a listed model do not carry to another;
+ * the privacy field is the key's service's own (zdr on AllModels, data_collection deny on OpenRouter).
+ */
+async function underOwnModel(req, key) {
+  if (!req) return req;
+  const host = hostOfKey(key);
+  const m = modelOn(host, await byokModel()) || modelOn(host, req.model) || (host === "allmodels" ? "deepseek/deepseek-v4.1-flash-abliterated" : "deepseek/deepseek-v4.1-flash-1017");
+  const out = { ...req, provider: { ...HOSTS[host].privacy } };
+  if (m !== req.model) { out.model = m; out.reasoning = { exclude: true }; }
+  if (!HOSTS[host].search) delete out.plugins;
   return out;
 }
 
 const sseOf = o => new TextEncoder().encode("data: " + JSON.stringify(o) + "\n\n");
 const textEvt = t => sseOf({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: t } });
 
-/** Sends the request harmonism.io built to OpenRouter under the key, as the stream the Sprite reads. */
+/** Sends the request harmonism.io built to the key's service, as the stream the Sprite reads. */
 async function streamOpenRouter(req, key, ctrl) {
+  const H = HOSTS[hostOfKey(key)];
   let r;
   try {
-    r = await fetch(OR_URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key, "HTTP-Referer": "https://harmonism.io", "X-Title": "Lodestone" }, body: JSON.stringify(req) });
-  } catch { ctrl.enqueue(textEvt("OpenRouter could not be reached. Check the connection and ask again.")); return false; }
+    r = await fetch(H.base + "/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key, "HTTP-Referer": "https://harmonism.io", "X-Title": "Lodestone" }, body: JSON.stringify(req) });
+  } catch { ctrl.enqueue(textEvt(`${H.name} could not be reached. Check the connection and ask again.`)); return false; }
   if (!r.ok || !r.body) {
     let msg = ""; try { msg = (await r.json())?.error?.message || ""; } catch {}
-    ctrl.enqueue(textEvt(`Your OpenRouter key could not answer${msg ? ` (${msg})` : ""}. Check it in Lodestone's Settings → Model, or choose your harmonism.io account there.`));
+    ctrl.enqueue(textEvt(`Your ${H.name} key could not answer${msg ? ` (${msg})` : ""}. Check it in Lodestone's Settings → Model, or choose your harmonism.io account there.`));
     return false;
   }
   const rd = r.body.getReader(), dec = new TextDecoder();
@@ -444,7 +454,7 @@ async function streamOpenRouter(req, key, ctrl) {
       const d = line.slice(6).trim();
       if (d === "[DONE]") continue;
       let j; try { j = JSON.parse(d); } catch { continue; }
-      if (j.error) { ctrl.enqueue(textEvt(`\n\nOpenRouter stopped: ${j.error.message || "an error"}.`)); return any; }
+      if (j.error) { ctrl.enqueue(textEvt(`\n\n${H.name} stopped: ${j.error.message || "an error"}.`)); return any; }
       const t = j.choices?.[0]?.delta?.content;
       if (t) { any = true; ctrl.enqueue(textEvt(t)); }
     }
@@ -474,7 +484,7 @@ function byokResponse(res, key) {
           }
         }
         if (buf) ctrl.enqueue(enc.encode(buf));
-        if (req) { await streamOpenRouter(await underOwnModel(req), key, ctrl); ctrl.enqueue(sseOf({ type: "message_stop" })); }
+        if (req) { await streamOpenRouter(await underOwnModel(req, key), key, ctrl); ctrl.enqueue(sseOf({ type: "message_stop" })); }
       } catch { ctrl.enqueue(textEvt("The answer was cut off. Ask again.")); }
       ctrl.close();
     },

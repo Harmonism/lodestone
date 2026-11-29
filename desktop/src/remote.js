@@ -17,9 +17,9 @@
 // The key is kept encrypted by the operating system's keychain (main.js). It
 // is sent to the provider it belongs to and to nothing else.
 
-// The models hosted Lodestone offers on harmonism.io and Telegram, each passed
-// through the doctrinal-fidelity suite on the current backbone. Kept in step by
-// hand with the server's llm-models.php: the app checks nothing by itself, so the list ships with it.
+// The models recommended on OpenRouter, each passed through the doctrinal-fidelity
+// suite; kept in step by hand with llm-models.php's OpenRouter catalog. Hosted
+// Lodestone itself rents from AllModels since November 29, 2026 (RECOMMENDED_AM below).
 //   reasoning "none" asks the provider to answer without deliberating;
 //   "low" / "medium" / "high" ask for that much deliberation;
 //   ""  leaves reasoning on, for models whose providers make it mandatory,
@@ -53,6 +53,23 @@ const UNTESTED_FLOOR = 16000;
 const MODEL_INFO = { "deepseek/deepseek-v4.1-flash-1017": "About a tenth of a cent an answer, some forty times less than Claude Opus 5.5 on the same questions (about 4 cents an answer, and 21 to 25 cents for a conversation\u2019s first message), from Lodestone\u2019s own questions on October 24, 2026, at OpenRouter\u2019s prices. Open weights under MIT, and it held the doctrinal backbone in every test. Through OpenRouter, Lodestone sends it only to providers that keep nothing and train on nothing." };
 for (const m of RECOMMENDED) if (MODEL_INFO[m.id]) m.info = MODEL_INFO[m.id];
 const BUNDLED_RECOMMENDED = RECOMMENDED.map(m => ({ ...m }));
+
+// AllModels: abliterated open weights, the first own-key route; the same
+// lists as app/js/phone.js LISTS.allmodels and llm-models.php's AllModels catalog.
+// Suite of November 29, 2026 (backbone 2.21): DeepSeek 0.90, as the unmodified
+// model on the same host; GLM-5.3 Flash 0.91; Qwen3.8 27B 0.80, not offered.
+// Every request carries provider.zdr: no host that keeps the conversation.
+const RECOMMENDED_AM = [
+  { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io",
+    info: "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a tenth of a cent an answer at AllModels\u2019 prices ($0.13 a million tokens in, $0.47 out). Lodestone sends it only to hosts that keep nothing." },
+  { id: "z-ai/glm-5.3-flash-abliterated", label: "GLM-5.3 Flash, abliterated", maker: "Zhipu", licence: "MIT", reasoning: "", minTokens: 16000, note: "",
+    info: "GLM-5.3 Flash with its refusals removed. It held the doctrinal backbone on November 29, 2026 (0.91) and reasons before every answer, which costs time, not doctrine. About the price of DeepSeek V4.1 Flash on AllModels." },
+];
+const OFFERED_AM = [];
+// The same model under each service (app/js/hosts.js modelOn).
+const ABLITERATED = { "deepseek/deepseek-v4.1-flash-1017": "deepseek/deepseek-v4.1-flash-abliterated", "deepseek/deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash-abliterated", "z-ai/glm-5.3-flash": "z-ai/glm-5.3-flash-abliterated" };
+const amProfile = id => RECOMMENDED_AM.find(m => m.id === id) || OFFERED_AM.find(m => m.id === id) || null;
+const amModel = id => ABLITERATED[String(id || "").trim()] || String(id || "").trim();
 /** A newer list from harmonism.io's model catalog, changed in place. */
 function setRecommended(list) { if (Array.isArray(list) && list.length) RECOMMENDED.splice(0, RECOMMENDED.length, ...list.map(m => (MODEL_INFO[m.id] && !m.info ? { ...m, info: MODEL_INFO[m.id] } : m))); }
 
@@ -61,9 +78,17 @@ const PRESETS = {
   // Not offered in the provider list: it has its own sign-in box.
   harmonism: {
     label: "harmonism.io account", kind: "hosted", baseUrl: "https://harmonism.io",
-    model: "deepseek/deepseek-v4.1-flash-1017", keyHint: "", keyUrl: "", hidden: true,
-    note: "Ten messages a day for the first month, then five, in total across harmonism.io, Telegram and this app, on the models hosted Lodestone runs on.",
-    recommended: RECOMMENDED,
+    model: "deepseek/deepseek-v4.1-flash-abliterated", keyHint: "", keyUrl: "", hidden: true,
+    note: "Ten messages a day for the first month, then five, in total across harmonism.io, Telegram and this app, on the models hosted Lodestone runs on (rented from AllModels since November 29, 2026).",
+    recommended: RECOMMENDED_AM,
+  },
+  // The first own-key route.
+  allmodels: {
+    label: "AllModels", kind: "openai", baseUrl: "https://api.allmodels.io/oai",
+    model: "deepseek/deepseek-v4.1-flash-abliterated", keyHint: "sk_live_…", keyUrl: "https://dash.allmodels.io/api-keys",
+    note: "Abliterated open-weight models: DeepSeek V4.1 Flash with its refusals removed, held to the doctrine in Harmonia's tests, is the default. Lodestone asks for hosts that keep nothing, and AllModels refuses the turn rather than send it to one that does. AllModels and the host it routes to read each turn.",
+    recommended: RECOMMENDED_AM,
+    offered: OFFERED_AM,
   },
   anthropic: {
     label: "Anthropic (Claude)", kind: "anthropic", baseUrl: "https://api.anthropic.com/v1",
@@ -254,6 +279,24 @@ async function chat(fetchFn, conf, key, o, signal) {
     return new Response(translateStream(res.body), { status: 200, headers: { "Content-Type": "text/event-stream" } });
   }
   const { chat_template_kwargs, lodestone: lo = {}, ...rest } = o;   // the bundled engine's switch, unknown elsewhere; Lodestone's turn settings (v107, app/js/engine.js)
+  const isAM = c.preset === "allmodels";
+  if (isAM) {
+    // AllModels: a listed model runs as hosted Lodestone runs it, every request with zdr.
+    const model = amModel(c.model);
+    const body = { ...rest, model, stream: true, provider: { zdr: true } };
+    if (lo.classify) { body.max_tokens = 16; body.temperature = 0; }
+    else {
+      const r = amProfile(model), exclude = !lo.thinking;
+      if (r) {
+        body.reasoning = r.reasoning === "none" ? { effort: "none", exclude: true } : /^(low|medium|high)$/.test(r.reasoning) ? { effort: lo.lighter ? "low" : r.reasoning, exclude } : { exclude };
+        if (r.minTokens && (body.max_tokens || 0) < r.minTokens) body.max_tokens = r.minTokens;
+      } else if ((body.max_tokens || 0) < UNTESTED_FLOOR) body.max_tokens = UNTESTED_FLOOR;
+      if (lo.lighter) body.max_tokens = 2 * (body.max_tokens || UNTESTED_FLOOR);
+    }
+    const res = await fetchFn(c.baseUrl + "/chat/completions", { method: "POST", headers: headersFor(c, key), body: JSON.stringify(body), signal });
+    if (!res.ok) throw await failure(res);
+    return res;
+  }
   const isOR = c.preset === "openrouter";
   // The hybrid's light turns name their own model; only on OpenRouter, where both live.
   const model = isOR ? current(lo.model || c.model) : c.model;
@@ -325,11 +368,12 @@ const CLOSED_ID = /^(anthropic\/|x-ai\/|claude|grok|o\d)|^(openai\/)?(gpt-(?!oss
 /** How Lodestone regards a rented model: tested with the doctrine, or not; closed weights, or not. */
 function assess(preset, id) {
   id = String(id || "").trim();
-  const tested = (preset === "openrouter" || preset === "harmonism") && !!recommendedFor(id);
+  const tested = preset === "allmodels" || preset === "harmonism" ? RECOMMENDED_AM.some(m => m.id === amModel(id)) || (preset === "harmonism" && !!recommendedFor(id))
+    : preset === "openrouter" && !!recommendedFor(id);
   const closed = preset === "anthropic" || CLOSED_ID.test(id);
-  const offered = !tested && preset === "openrouter" && !!offeredFor(id);
+  const offered = !tested && (preset === "openrouter" ? !!offeredFor(id) : preset === "allmodels" && OFFERED_AM.some(m => m.id === amModel(id)));
   const note = tested ? "tested with Lodestone" : offered ? "not recommended · doctrinal fidelity" : closed ? "closed weights · not tested against the doctrine" : "not tested against the doctrine";
   return { tested, closed, offered, note };
 }
 
-module.exports = { cacheBreak, RETIRED, assess, setHosted, PRESETS, RECOMMENDED, OFFERED, BUNDLED_RECOMMENDED, setRecommended, normalize, hostOf, listModels, chat, test, anthropicBody };
+module.exports = { cacheBreak, RETIRED, assess, setHosted, PRESETS, RECOMMENDED, OFFERED, RECOMMENDED_AM, OFFERED_AM, amModel, BUNDLED_RECOMMENDED, setRecommended, normalize, hostOf, listModels, chat, test, anthropicBody };
