@@ -244,7 +244,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const acct = await hosted.account().catch(() => null);
       let synced = false;
       try { await held.bind(); synced = await held.syncer().isOn(); } catch (e) {}
-      // byok: a key of the practitioner's own, with the permission to reach its service, AllModels or OpenRouter (held.js byokReady).
+      // byok: a key of the practitioner's own, with the permission to reach its service, OpenRouter or AllModels (held.js byokReady).
       const byok = await held.byokReady().catch(() => false);
       sendResponse({ signedIn: !!acct, email: acct ? acct.email : null, synced, byok });
     })();

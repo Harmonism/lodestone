@@ -1,9 +1,11 @@
 // hosts.js — the services Lodestone rents a model from under the practitioner's own key (November 29, 2026).
 //
-// AllModels is the first: abliterated open weights, tested against the doctrine on
-// November 29, 2026, every request with provider.zdr so no host that keeps the
-// conversation is used (it fails closed when none is left). OpenRouter is the
-// second: the unmodified models, web search ("Look this up") and Grok's voices.
+// OpenRouter is the first: the unmodified models, fastest on the hosts it pins, with
+// web search ("Look this up") and Grok's voices. AllModels is the second: abliterated
+// open weights, tested against the doctrine on November 29, 2026, every request with
+// provider.zdr so no host that keeps the conversation is used (it fails closed when
+// none is left), and its faster hosts asked for first (Hopper, then Heabsy; its
+// default, Refuseless, answered at a third of the speed).
 // One key slot serves both (secret "openrouter", the name kept so a
 // synced key still travels); the key says which service it belongs to. The same
 // table is in desktop/src/remote.js.
@@ -12,7 +14,7 @@ export const HOSTS = {
   allmodels: {
     name: "AllModels", where: "allmodels.io", base: "https://api.allmodels.io/oai",
     models: "https://api.allmodels.io/or/models", keysUrl: "https://dash.allmodels.io/api-keys", keyHint: "sk_live_…",
-    privacy: { zdr: true }, search: false, voice: false,
+    privacy: { zdr: true }, order: ["hopper", "heabsy"], search: false, voice: false,
   },
   openrouter: {
     name: "OpenRouter", where: "openrouter.ai", base: "https://openrouter.ai/api/v1",
@@ -20,9 +22,9 @@ export const HOSTS = {
     privacy: { data_collection: "deny" }, search: true, voice: true,
   },
 };
-export const DEFAULT_HOST = "allmodels";
+export const DEFAULT_HOST = "openrouter";
 
-/** Which service a key belongs to: OpenRouter's begin sk-or-, AllModels' sk_live_ or sk_test_; an older key of another shape was OpenRouter's. */
+/** Which service a key belongs to: OpenRouter's begin sk-or-, AllModels' sk_live_ or sk_test_; a key of another shape is taken as OpenRouter's. */
 export function hostOfKey(key) {
   const k = String(key || "").trim();
   if (!k) return DEFAULT_HOST;
