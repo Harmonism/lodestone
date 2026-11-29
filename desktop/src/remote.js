@@ -26,7 +26,6 @@
 //       with minTokens as the floor so the reasoning does not eat the answer.
 const RECOMMENDED = [
   { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
-  { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra", maker: "NVIDIA", licence: "OpenMDW 1.1", reasoning: "none", minTokens: 0, note: "" },
 ];
 // Ids that left the tested list for a successor. A saved choice of one is
 // moved at launch (main.js); until then, and for any copy that escaped the move,
