@@ -73,10 +73,10 @@
       </div>
 
       <div id="orFields" class="server-fields" hidden>
-        <label>Your key, AllModels or OpenRouter
-          <input id="orKey" type="password" placeholder="sk_live_… or sk-or-…" autocomplete="off" spellcheck="false">
+        <label>Your key, OpenRouter or AllModels
+          <input id="orKey" type="password" placeholder="sk-or-… or sk_live_…" autocomplete="off" spellcheck="false">
         </label>
-        <p class="fine"><a id="orKeyLink" href="https://dash.allmodels.io/api-keys" target="_blank" rel="noopener">Make a key at AllModels</a> (recommended: DeepSeek V4.1 Flash with its refusals removed, held to the doctrine in Harmonia's tests) or <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">at OpenRouter</a> (the unmodified models, web search and Grok's voices). The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.</p>
+        <p class="fine"><a id="orKeyLink" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">Make a key at OpenRouter</a> (recommended: the fastest, with web search and Grok's voices) or <a href="https://dash.allmodels.io/api-keys" target="_blank" rel="noopener">at AllModels</a> (the same models with their refusals removed, held to the doctrine in Harmonia's tests). The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.</p>
         <label>Model
           <select id="orModel"></select>
         </label>
@@ -104,7 +104,7 @@
       </div>
 
       <p class="fine"><a href="#" data-open-help>How this works, and how to keep it on your phone</a></p>
-      <p class="fine">The model files come once from Hugging Face; the corpus comes from wherever this page is served. Nothing is sent back, unless you choose harmonism.io, AllModels or OpenRouter to think with; then each message goes there, and nothing else. Built on Lodestone's doctrinal backbone and the published Harmonism corpus. Harmonism is a transmission, not a product. See <a href="https://harmonism.io/transmission" target="_blank" rel="noopener">Transmission</a>.</p>
+      <p class="fine">The model files come once from Hugging Face; the corpus comes from wherever this page is served. Nothing is sent back, unless you choose harmonism.io, OpenRouter or AllModels to think with; then each message goes there, and nothing else. Built on Lodestone's doctrinal backbone and the published Harmonism corpus. Harmonism is a transmission, not a product. See <a href="https://harmonism.io/transmission" target="_blank" rel="noopener">Transmission</a>.</p>
     </div>
   </section>
 
@@ -450,7 +450,7 @@
           <label>Monthly limit for rented models, in US dollars
             <input id="setCap" type="text" inputmode="decimal" placeholder="No limit" autocomplete="off">
           </label>
-          <p class="hint"><span id="setCapNote"></span> Past the limit Lodestone stops sending to AllModels, OpenRouter and other rented models until you raise it or the month turns; a warning comes at 80%. Your own computer's model is never limited. The hard limit is the one you set on the key at the service.</p>
+          <p class="hint"><span id="setCapNote"></span> Past the limit Lodestone stops sending to OpenRouter, AllModels and other rented models until you raise it or the month turns; a warning comes at 80%. Your own computer's model is never limited. The hard limit is the one you set on the key at the service.</p>
         </section>
       </div>
       <div class="set-group" data-nav="Voice">
@@ -525,7 +525,7 @@
           <p class="hint">Sync, below, keeps your devices together. A memory file moves it by hand: it holds your conversations, practices and notes.</p>
           <label class="check"><input type="checkbox" id="setRecall"> <span>Remember earlier conversations: when a message touches something you said in another conversation, Lodestone brings it back, and names it under the answer, where you can tell it to forget. Kept on this device only; needs deep retrieval.</span></label>
           <p class="hint" id="setRecallWhere"></p>
-          <label class="check"><input type="checkbox" id="setLearn"> <span>Let harmonism.io keep what Lodestone has learned of you up to date from the conversations it answered (the free account, the website, the browser extension). Your memory and those messages go there now and then and are not stored. Conversations answered by a model you chose, on this computer or under your own key (AllModels, OpenRouter or another provider), never go: Lodestone learns from them here. Off, only the website's own conversations are used.</span></label>
+          <label class="check"><input type="checkbox" id="setLearn"> <span>Let harmonism.io keep what Lodestone has learned of you up to date from the conversations it answered (the free account, the website, the browser extension). Your memory and those messages go there now and then and are not stored. Conversations answered by a model you chose, on this computer or under your own key (OpenRouter, AllModels or another provider), never go: Lodestone learns from them here. Off, only the website's own conversations are used.</span></label>
           <button class="btn ghost block" id="setExport" type="button">Export memory</button>
           <label class="btn ghost block file-btn">Import memory<input type="file" id="setImport" accept="application/json" hidden></label>
           <button class="btn danger block" id="setWipe" type="button">Erase everything on this device</button>
@@ -603,13 +603,13 @@
     <div class="drawer-head"><button class="icon-btn head-back" type="button" data-back aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h3>Using Lodestone</h3><button class="icon-btn" data-close aria-label="Close"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="prose help-body">
       <h4>What this is</h4>
-      <p>Lodestone is Harmonia's guide. The Harmonism articles and everything you tell it are stored on your own device, and its safeguards run there. The model that answers runs where you choose: on a computer you own, and then nothing you write is sent to anyone; or, if you choose, on harmonism.io's hosted models under your account, or on AllModels or OpenRouter under your own key, and then each message goes there and nothing else does.</p>
+      <p>Lodestone is Harmonia's guide. The Harmonism articles and everything you tell it are stored on your own device, and its safeguards run there. The model that answers runs where you choose: on a computer you own, and then nothing you write is sent to anyone; or, if you choose, on harmonism.io's hosted models under your account, or on OpenRouter or AllModels under your own key, and then each message goes there and nothing else does.</p>
 
       <h4>First use</h4>
       <p>Connect to Wi-Fi, choose where Lodestone should think, and press <em>Begin</em>. The corpus downloads once; keep the page open until it finishes.</p>
 
       <h4>On a phone or tablet</h4>
-      <p>A phone does not run the model. The models small enough to fit answer badly enough to misrepresent the system they speak for, so that option is not offered — a poor answer in Lodestone's voice is worse than no answer. A phone holds the whole corpus for reading and searching offline, and thinks in one of four ways. <strong>Your computer</strong>: a model on a computer you own, over your own Wi-Fi; nothing leaves your network. <strong>Your harmonism.io account</strong>: the models hosted Lodestone runs on, ten messages a day in total across the website, Telegram and Lodestone's apps. <strong>Your own key</strong>: a model you rent on AllModels (recommended) or OpenRouter, with no daily limit. <strong>No model</strong>: a question brings back the passages of the corpus that bear on it, with no network at all. Settings → <em>Change where Lodestone thinks</em> moves between them; your conversations stay.</p>
+      <p>A phone does not run the model. The models small enough to fit answer badly enough to misrepresent the system they speak for, so that option is not offered — a poor answer in Lodestone's voice is worse than no answer. A phone holds the whole corpus for reading and searching offline, and thinks in one of four ways. <strong>Your computer</strong>: a model on a computer you own, over your own Wi-Fi; nothing leaves your network. <strong>Your harmonism.io account</strong>: the models hosted Lodestone runs on, ten messages a day in total across the website, Telegram and Lodestone's apps. <strong>Your own key</strong>: a model you rent on OpenRouter (recommended) or AllModels, with no daily limit. <strong>No model</strong>: a question brings back the passages of the corpus that bear on it, with no network at all. Settings → <em>Change where Lodestone thinks</em> moves between them; your conversations stay.</p>
 
       <h4>Keep it on your phone</h4>
       <p><strong>iPhone or iPad:</strong> in Safari, tap the Share button, then <em>Add to Home Screen</em>. Safari on iOS 26 or later is required.</p>
@@ -618,7 +618,7 @@
       <p>Opened from the home screen, Lodestone works with airplane mode on.</p>
 
       <h4>Why Lodestone does not think inside the browser</h4>
-      <p>Lodestone speaks from the whole of its doctrine on every turn, about fifteen thousand words held beside the conversation. No model a browser can hold carries that and a conversation together, and a lighter Lodestone answering from a shortened doctrine misrepresents the system it speaks for; a confident wrong answer in its voice is worse than none. So it thinks on a computer you own, on your harmonism.io account, or on AllModels or OpenRouter under your own key. Lodestone Desktop, below, runs a model on your own computer.</p>
+      <p>Lodestone speaks from the whole of its doctrine on every turn, about fifteen thousand words held beside the conversation. No model a browser can hold carries that and a conversation together, and a lighter Lodestone answering from a shortened doctrine misrepresents the system it speaks for; a confident wrong answer in its voice is worse than none. So it thinks on a computer you own, on your harmonism.io account, or on OpenRouter or AllModels under your own key. Lodestone Desktop, below, runs a model on your own computer.</p>
 
       <h4>Keeping the articles current</h4>
       <p>The articles never update by themselves. When you are online, open Settings and press <em>Check for corpus update</em>. Nothing downloads unless you confirm.</p>

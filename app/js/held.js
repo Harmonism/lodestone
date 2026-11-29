@@ -363,7 +363,7 @@ export async function freshen() {
 
 // ─── the practitioner's own key (October 24, 2026) ──────────────────────────
 // Where this browser's Lodestone thinks with a key of the practitioner's own
-// (AllModels or OpenRouter, hosts.js), the Sprite and the extension use it
+// (OpenRouter or AllModels, hosts.js), the Sprite and the extension use it
 // too: harmonism.io builds the turn as always and hands back the request
 // (companion-api.php, byok), and it goes from here to the key's own service, which
 // never reaches harmonism.io. Nothing is drawn from the daily allowance.
@@ -394,7 +394,7 @@ export async function byokModel() {
 /** Sets, from the website's Sprite, the key and model this browser's Lodestone answers under: the same settings Settings → Model writes in the app. A blank key keeps the saved one. */
 export async function setByok({ key = "", model = "" } = {}) {
   key = String(key || "").trim(); model = String(model || "").trim();
-  if (!key && !(await secrets.get("openrouter"))) throw new Error("Paste your AllModels or OpenRouter key.");
+  if (!key && !(await secrets.get("openrouter"))) throw new Error("Paste your OpenRouter or AllModels key.");
   if (!model) throw new Error("Name the model, as the service lists it (maker/model).");
   if (key) await secrets.set("openrouter", key);
   const st = (await store.kv.get("settings").catch(() => null)) || {};
@@ -421,7 +421,9 @@ async function underOwnModel(req, key) {
   if (!req) return req;
   const host = hostOfKey(key);
   const m = modelOn(host, await byokModel()) || modelOn(host, req.model) || (host === "allmodels" ? "deepseek/deepseek-v4.1-flash-abliterated" : "deepseek/deepseek-v4.1-flash-1017");
-  const out = { ...req, provider: { ...HOSTS[host].privacy } };
+  // The server's own provider object stands when it was built for the same service and model (its pinned hosts).
+  const same = m === req.model && req.provider && (host === "openrouter" ? "data_collection" in req.provider : "zdr" in req.provider);
+  const out = { ...req, provider: same ? req.provider : { ...HOSTS[host].privacy, ...(HOSTS[host].order ? { order: HOSTS[host].order } : {}) } };
   if (m !== req.model) { out.model = m; out.reasoning = { exclude: true }; }
   if (!HOSTS[host].search) delete out.plugins;
   return out;

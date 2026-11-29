@@ -5,7 +5,7 @@ import { Retriever, wantsWhole, wholeArticle, isFollowUp } from "./retrieval.js"
 import { Embedder } from "./embedder.js";
 import { TIERS, MODELS, probeWebGPU, DeviceEngine, ServerEngine, ReaderEngine, isHandheld, isIOS, localInferenceAvailable, defaultModelFor, smallerModelThan, RENTED_CTX, OWNED_CTX, MODEL_CTX, OPEN_CTX, OPEN_MAX_TOKENS, OPEN_MAX_CAP } from "./engine.js";
 import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, useHost, useSavedHost, activeHost } from "./phone.js";
-// The own key's service now: AllModels or OpenRouter.
+// The own key's service now: OpenRouter or AllModels.
 const ownHost = () => HOSTS[activeHost()];
 import { routeTurn } from "./route.js";
 import * as unlock from "./unlock.js";
@@ -469,7 +469,7 @@ async function showSetup() {
   $("#srvModel").value = srv.model || (served?.models?.[0] || "");
   $("#srvCtx").value = srv.ctx || 32768;
 
-  const TAGS = { standard: "this browser · offline after one download", server: "owned hardware", hosted: "free · a few answers a day · internet", openrouter: "recommended · your own key · AllModels or OpenRouter · internet", reader: "no model · offline" };
+  const TAGS = { standard: "this browser · offline after one download", server: "owned hardware", hosted: "free · a few answers a day · internet", openrouter: "recommended · your own key · OpenRouter or AllModels · internet", reader: "no model · offline" };
   // A phone's own page cannot call a plain-http server on the home network
   // (an https page may not), so there "your computer" is a pointer to the
   // copy Lodestone Desktop serves to phones, unless this page is that copy.
@@ -515,7 +515,7 @@ async function showSetup() {
   const note = $("#gpuNote");
   if (!localOk) {
     note.hidden = false;
-    note.textContent = "On a phone or tablet Lodestone does not think locally: the models small enough to run here answer poorly enough to misrepresent the system they speak for. It thinks on a computer you own, on harmonism.io under your account, or on AllModels or OpenRouter under your own key — or not at all, and then a question brings back the passages that answer it. Whichever you choose, the corpus, your memory and Lodestone's safeguards stay on this phone, and reading and searching work with no network at all.";
+    note.textContent = "On a phone or tablet Lodestone does not think locally: the models small enough to run here answer poorly enough to misrepresent the system they speak for. It thinks on a computer you own, on harmonism.io under your account, or on OpenRouter or AllModels under your own key — or not at all, and then a question brings back the passages that answer it. Whichever you choose, the corpus, your memory and Lodestone's safeguards stay on this phone, and reading and searching work with no network at all.";
   } else note.hidden = true;
   const orModel = () => $("#orModel").value === "__other" ? $("#orOther").value.trim() : $("#orModel").value;
   const sync = () => {
@@ -4350,7 +4350,7 @@ async function drawSync() {
   key.checked = !!conf.key;
   key.onchange = async () => { key.disabled = true; await sy.setKey(key.checked); renderSync(); };
   box.append(
-    el("label", { class: "check" }, key, el("span", {}, "Also sync my own key (AllModels or OpenRouter), encrypted like the rest, so another device needs no key of its own.")),
+    el("label", { class: "check" }, key, el("span", {}, "Also sync my own key (OpenRouter or AllModels), encrypted like the rest, so another device needs no key of its own.")),
     el("button", { class: "btn ghost block", type: "button", id: "syncNow", onclick: async e => {
       e.target.disabled = true; e.target.textContent = "Syncing…";
       const r = await sy.now();
@@ -4475,7 +4475,7 @@ async function syncSetup(via, label, replace = false) {
   const place = via === "computer" ? (DESKTOP ? "this computer" : label) : "your account";
   // The OpenRouter key travels unless untick'd: one key for every device is what a person expects of one account.
   const key = el("input", { type: "checkbox", id: "syncSetupKey", checked: true });
-  const keyRow = el("label", { class: "check" }, key, el("span", {}, "Also sync my own key (AllModels or OpenRouter)"));
+  const keyRow = el("label", { class: "check" }, key, el("span", {}, "Also sync my own key (OpenRouter or AllModels)"));
   const msg = el("p", { class: "hint", role: "status", id: "syncMsg" });
   const cancel = el("button", { class: "btn ghost block", type: "button", onclick: () => { linkWait?.abort(); renderSync(); } }, "Cancel");
   const fine = el("p", { class: "fine" }, via === "computer" ? SYNC_DISCLOSURE_COMPUTER : SYNC_DISCLOSURE);
@@ -6155,7 +6155,7 @@ async function toggleWebMenu() {
       kids.push(el("button", { class: "model-item", type: "button", onclick: async () => { closeModelMenu(); S.preferTier = "hosted"; S.engineReady = false; S.engine = null; await showSetup(); } },
         el("span", { class: "n" }, "Sign in for ten free messages a day"), el("span", { class: "s" }, "DeepSeek V4.1 Flash and the other tested models")));
     }
-    kids.push(el("div", { class: "model-group" }, key ? `${ownHost().name}, your key — ${ownHost().name} and its host read each turn` : "Your own key, AllModels or OpenRouter — the service and its host read each turn"));
+    kids.push(el("div", { class: "model-group" }, key ? `${ownHost().name}, your key — ${ownHost().name} and its host read each turn` : "Your own key, OpenRouter or AllModels — the service and its host read each turn"));
     if (key) {
       for (const m of RECOMMENDED) kids.push(item(m.label, `${m.maker} · ${m.licence} · tested with Lodestone`, cur.tier === "openrouter" && (cur.model || DEFAULT_REMOTE) === m.id, { tier: "openrouter", model: m.id }));
       for (const m of OFFERED) kids.push(item(m.label, `${m.maker} · ${m.licence} · not recommended · doctrinal fidelity`, cur.tier === "openrouter" && cur.model === m.id, { tier: "openrouter", model: m.id }));
@@ -6166,9 +6166,9 @@ async function toggleWebMenu() {
       kids.push(el("div", { class: "model-other" }, inp, el("button", { type: "button", class: "btn ghost", onclick: go }, "Use")));
     } else {
       // The key, pasted here: tested, kept on this device, and DeepSeek V4.1 Flash begins
-      // (abliterated on AllModels, the first since November 29, 2026; unmodified on OpenRouter).
-      const inp = el("input", { type: "password", placeholder: "Paste an AllModels or OpenRouter key", autocomplete: "off", spellcheck: "false", "aria-label": "Your own key", id: "menuOrKey" });
-      const msg = el("p", { class: "model-note", role: "status" }, "No daily limit; you pay the service for what you use. ", el("a", { href: HOSTS.allmodels.keysUrl, target: "_blank", rel: "noopener" }, "Make a key at AllModels"), " (recommended) or ", el("a", { href: HOSTS.openrouter.keysUrl, target: "_blank", rel: "noopener" }, "at OpenRouter"), ".");
+      // (unmodified on OpenRouter, the first; abliterated on AllModels).
+      const inp = el("input", { type: "password", placeholder: "Paste an OpenRouter or AllModels key", autocomplete: "off", spellcheck: "false", "aria-label": "Your own key", id: "menuOrKey" });
+      const msg = el("p", { class: "model-note", role: "status" }, "No daily limit; you pay the service for what you use. ", el("a", { href: HOSTS.openrouter.keysUrl, target: "_blank", rel: "noopener" }, "Make a key at OpenRouter"), " (recommended) or ", el("a", { href: HOSTS.allmodels.keysUrl, target: "_blank", rel: "noopener" }, "at AllModels"), ".");
       const go = async () => {
         const k = inp.value.trim(); if (!k) return;
         useHost(hostOfKey(k));
@@ -6609,7 +6609,7 @@ async function renderSettings() {
         if (cur.kind === "remote" && cur.model && !seen.has(cur.model)) items.push(opt(`remote:${cur.model}`, cur.model, "in use"));
         items.push(el("option", { value: "__other" }, `Another model on ${q.remote.host}…`));
         grp(`Rented from ${q.remote.host}, with your key`, items);
-      } else grp("Rented under your own key", [el("option", { value: "__keys", disabled: true }, "Add your own key (AllModels or OpenRouter) in Models and keys…")]);
+      } else grp("Rented under your own key", [el("option", { value: "__keys", disabled: true }, "Add your own key (OpenRouter or AllModels) in Models and keys…")]);
       const now = cur.kind === "local" ? `local:${cur.id}` : cur.kind === "hosted" ? `hosted:${cur.model}` : cur.kind === "remote" ? `remote:${cur.model}` : "";
       sel.value = now;
       const other = $("#setModelOther"), oid = $("#setModelOtherId"), note = $("#setModelOtherNote");

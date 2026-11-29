@@ -199,7 +199,7 @@ function renderRemote() {
   const sel = $("#rPreset");
   if (!sel.options.length) for (const [k, p] of Object.entries(S.presets)) sel.append(el("option", { value: k }, p.label));
   const cur = S.remote;
-  if (!cur && S.presets.allmodels) sel.value = "allmodels";   // DeepSeek V4.1 Flash, abliterated, on AllModels first
+  if (!cur && S.presets.openrouter) sel.value = "openrouter";   // DeepSeek V4.1 Flash on OpenRouter first; AllModels next in the list
   if (cur) { sel.value = cur.preset; $("#rUrl").value = cur.baseUrl; $("#rModel").value = cur.model; $("#rKey").placeholder = cur.hasKey ? "Saved — leave empty to keep it" : ""; }
   $("#remoteNow").hidden = !cur;
   if (cur) $("#remoteNow").textContent = `In use: ${cur.model} from ${cur.host}.`;
@@ -623,10 +623,10 @@ $("#hPassword").onkeydown = e => { if (e.key === "Enter") hostedSignIn(); };
 $("#hUse").onclick = hostedUse;
 $("#hSignOut").onclick = async () => { await D.hostedSignOut(); await refresh(); manageScreen(); };
 $("#welcomeHosted").onclick = async () => { await manageScreen(); $("#hostedBox").open = true; $("#hostedBox").scrollIntoView({ behavior: "smooth" }); };
-// Own key: AllModels, with DeepSeek V4.1 Flash, abliterated, filled in; OpenRouter and the other providers stay in the list.
+// Own key: OpenRouter, with DeepSeek V4.1 Flash filled in; AllModels and the other providers stay in the list.
 $("#welcomeRemote").onclick = async () => {
   await manageScreen();
-  if (!S.remote && S.presets.allmodels) { $("#rPreset").value = "allmodels"; presetChanged(true); }
+  if (!S.remote && S.presets.openrouter) { $("#rPreset").value = "openrouter"; presetChanged(true); }
   $("#remoteBox").open = true; $("#remoteBox").scrollIntoView({ behavior: "smooth" }); $("#rKey").focus();
 };
 

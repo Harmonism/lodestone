@@ -42,7 +42,7 @@
   // Signed in to harmonism.io in the options page: the turn goes into the
   // practitioner's own Lodestone memory. Asked of the worker, which holds the sign-in.
   let memory = false;
-  let byok = false;   // answered under the practitioner's own key (AllModels or OpenRouter): no anonymous allowance applies
+  let byok = false;   // answered under the practitioner's own key (OpenRouter or AllModels): no anonymous allowance applies
   function refreshMemory(then) {
     try {
       chrome.runtime.sendMessage({ type: "lodestone-status" }, (st) => {

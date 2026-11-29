@@ -198,12 +198,12 @@ $("sync-stop").addEventListener("click", async () => {
 
 load();
 
-// ─── The practitioner's own key, AllModels or OpenRouter (October 24 and November 29, 2026) ─
+// ─── The practitioner's own key, OpenRouter or AllModels (October 24 and November 29, 2026) ─
 // The extension reaches the key's service only under an optional permission the
 // practitioner grants here (manifest: optional_host_permissions); with it and a
 // key, held.js answers under the key. Without it nothing changes. Both services
 // are asked for in one grant, since a browser grants only to the click itself.
-const OWN_ORIGINS = { origins: ["https://api.allmodels.io/*", "https://openrouter.ai/*"] };
+const OWN_ORIGINS = { origins: ["https://openrouter.ai/*", "https://api.allmodels.io/*"] };
 const originOf = key => ({ origins: [new URL(HOSTS[hostOfKey(key)].base).origin + "/*"] });
 async function renderByok() {
   const key = await secrets.get("openrouter").catch(() => null);
@@ -213,12 +213,12 @@ async function renderByok() {
   $("byok-stop").hidden = !allowed;
   $("byok-status").textContent = key && allowed ? `Lodestone answers here under your ${name} key.`
     : key ? `A key is kept here. Let Lodestone reach ${name} to answer under it.`
-    : allowed ? "Lodestone may reach AllModels and OpenRouter; it needs a key: paste one, or let one of your devices sync it."
+    : allowed ? "Lodestone may reach OpenRouter and AllModels; it needs a key: paste one, or let one of your devices sync it."
     : "No key here yet.";
 }
 $("byok-save").addEventListener("click", async () => {
   const k = $("byok-key").value.trim();
-  if (!/^sk-or-[A-Za-z0-9_-]{8,}|^sk_(live|test)_[A-Za-z0-9]{8,}/.test(k)) { $("byok-msg").textContent = "That does not look like an AllModels key (sk_live_…) or an OpenRouter key (sk-or-…)."; return; }
+  if (!/^sk-or-[A-Za-z0-9_-]{8,}|^sk_(live|test)_[A-Za-z0-9]{8,}/.test(k)) { $("byok-msg").textContent = "That does not look like an OpenRouter key (sk-or-…) or an AllModels key (sk_live_…)."; return; }
   await secrets.set("openrouter", k);
   $("byok-key").value = "";
   $("byok-msg").textContent = "Kept in this browser, encrypted.";
@@ -227,7 +227,7 @@ $("byok-save").addEventListener("click", async () => {
 // Called straight from the click, before anything is awaited: a browser grants a permission only to a gesture.
 $("byok-allow").addEventListener("click", () => {
   chrome.permissions.request(OWN_ORIGINS).then(ok => {
-    $("byok-msg").textContent = ok ? "Lodestone may now reach AllModels and OpenRouter." : "Not allowed: Lodestone keeps answering through harmonism.io.";
+    $("byok-msg").textContent = ok ? "Lodestone may now reach OpenRouter and AllModels." : "Not allowed: Lodestone keeps answering through harmonism.io.";
     renderByok();
   }).catch(e => { $("byok-msg").textContent = "This browser would not ask: " + (e && e.message || e); });
 });

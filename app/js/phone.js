@@ -11,8 +11,8 @@
 //                     puts the server's own doctrinal backbone in place and
 //                     stores nothing.
 //   OpenRouterEngine  a model the practitioner rents with their own key: on
-//                     AllModels (the first since November 29, 2026, abliterated open
-//                     weights) or OpenRouter, told apart by the key (hosts.js).
+//                     OpenRouter (the first) or AllModels (abliterated open
+//                     weights), told apart by the key (hosts.js).
 //                     The recommended models are those tested with the doctrine,
 //                     run as hosted Lodestone runs them.
 //
@@ -385,14 +385,14 @@ export const OPENROUTER_KEYS_URL = HOSTS.openrouter.keysUrl;
 //   ""  leaves reasoning on where the provider makes it mandatory, with
 //       minTokens as the floor so the reasoning does not eat the answer.
 // The default wherever Lodestone runs, on the account or under the practitioner's own key:
-// DeepSeek V4.1 Flash, abliterated, on AllModels (November 29, 2026); its unmodified 1017 snapshot on
-// OpenRouter. DEFAULT_REMOTE, RECOMMENDED and OFFERED follow the active service (useHost()).
+// DeepSeek V4.1 Flash, the 1017 snapshot on OpenRouter; its abliterated build on AllModels.
+// DEFAULT_REMOTE, RECOMMENDED and OFFERED follow the active service (useHost()).
 // Models are recommended whatever their region, not one per region.
 const LISTS = {
   allmodels: {
     def: "deepseek/deepseek-v4.1-flash-abliterated",
     recommended: [
-      { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
+      { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "" },
       { id: "z-ai/glm-5.3-flash-abliterated", label: "GLM-5.3 Flash, abliterated", maker: "Zhipu", licence: "MIT", reasoning: "", minTokens: 16000, note: "" },
     ],
     // Qwen3.8 27B abliterated slipped in the suite of November 29, 2026 (0.80) and is not offered.
@@ -401,7 +401,7 @@ const LISTS = {
   openrouter: {
     def: "deepseek/deepseek-v4.1-flash-1017",
     recommended: [
-      { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "" },
+      { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
       { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra", maker: "NVIDIA", licence: "OpenMDW 1.1", reasoning: "none", minTokens: 0, note: "" },
     ],
     offered: [],
@@ -419,7 +419,7 @@ const recommendedFor = id => RECOMMENDED.find(m => m.id === current(id)) || null
 // $0.2092 for Claude Opus 5.5. Same text in desktop/src/remote.js MODEL_INFO.
 const MODEL_INFO = {
   "deepseek/deepseek-v4.1-flash-1017": "About a tenth of a cent an answer, some forty times less than Claude Opus 5.5 on the same questions (about 4 cents an answer, and 21 to 25 cents for a conversation\u2019s first message), from Lodestone\u2019s own questions on October 24, 2026, at OpenRouter\u2019s prices. Open weights under MIT, and it held the doctrinal backbone in every test. Through OpenRouter, Lodestone sends it only to providers that keep nothing and train on nothing.",
-  "deepseek/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a tenth of a cent an answer at AllModels\u2019 prices ($0.13 a million tokens in, $0.47 out). Lodestone sends it only to hosts that keep nothing.",
+  "deepseek/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a cent an answer at the prices of the faster hosts Lodestone asks for first. Lodestone sends it only to hosts that keep nothing.",
   "z-ai/glm-5.3-flash-abliterated": "GLM-5.3 Flash with its refusals removed. It held the doctrinal backbone on November 29, 2026 (0.91) and reasons before every answer, which costs time, not doctrine. About the price of DeepSeek V4.1 Flash on AllModels.",
 };
 export const modelInfo = id => MODEL_INFO[current(String(id || "").trim())] || "";
@@ -496,7 +496,7 @@ export class OpenRouterEngine {
     this.tier = tier; this.chosen = model || ""; this.model = this.chosen; this.key = key; this.kind = "openrouter"; this.ctrl = null;
     this.setHost();
   }
-  /** The service the key belongs to (hosts.js): AllModels or OpenRouter. */
+  /** The service the key belongs to (hosts.js): OpenRouter or AllModels. */
   setHost() {
     this.host = useHost(this.key ? hostOfKey(this.key) : ACTIVE);
     this.where = HOSTS[this.host].where; this.hostName = HOSTS[this.host].name;
@@ -553,7 +553,7 @@ export class OpenRouterEngine {
     }
     // v107: every model, tested or not, only through providers that do not keep the
     // conversation or train on it: OpenRouter's data_collection "deny", AllModels' zdr.
-    body.provider = { ...H.privacy };
+    body.provider = { ...H.privacy, ...(H.order ? { order: H.order } : {}) };
     // Look this up: OpenRouter searches the web for this turn (Exa; about $0.007 a search). AllModels has no search.
     if (web && H.search) body.plugins = [{ id: "web", engine: "exa", max_results: 5 }];
     const res = await fetch(H.base + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
@@ -567,7 +567,7 @@ export class OpenRouterEngine {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 5000);
     try {
       const mid = current(String(model || "").trim());
-      const body = { model: mid, messages: [{ role: "system", content: CLASSIFIER_PROMPT }, { role: "user", content: String(text || "").slice(0, 2000) }], max_tokens: 16, temperature: 0, provider: { ...HOSTS[this.host].privacy } };
+      const body = { model: mid, messages: [{ role: "system", content: CLASSIFIER_PROMPT }, { role: "user", content: String(text || "").slice(0, 2000) }], max_tokens: 16, temperature: 0, provider: { ...HOSTS[this.host].privacy, ...(HOSTS[this.host].order ? { order: HOSTS[this.host].order } : {}) } };
       if (orThinks(mid)) body.reasoning = { effort: "none", exclude: true };
       const res = await fetch(HOSTS[this.host].base + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
       if (!res.ok) return "deep";
