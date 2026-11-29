@@ -1287,5 +1287,12 @@ export const FR = {
  "(recommended) or": "(recommandé) ou",
  "DeepSeek V4.1 Flash, abliterated": "DeepSeek V4.1 Flash, abliteré",
  "GLM-5.3 Flash, abliterated": "GLM-5.3 Flash, abliteré",
- "Add your own key (OpenRouter or AllModels) in Models and keys…": "Ajoutez votre propre clé (OpenRouter ou AllModels) dans Modèles et clés…"
+ "Add your own key (OpenRouter or AllModels) in Models and keys…": "Ajoutez votre propre clé (OpenRouter ou AllModels) dans Modèles et clés…",
+ // The service chosen outright (November 29, 2026).
+ "Service": "Service",
+ "OpenRouter · fastest, with web search and voices (recommended)": "OpenRouter · le plus rapide, avec la recherche sur le web et les voix (recommandé)",
+ "AllModels · the same models with their refusals removed": "AllModels · les mêmes modèles, leurs refus retirés",
+ "Your key": "Votre clé",
+ "Make a key at AllModels": "Créez une clé chez AllModels",
+ ". The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.": ". La clé va à son propre service et nulle part ailleurs, et reste chiffrée sur cet appareil ; si vous choisissez de la synchroniser, elle voyage chiffrée sous votre phrase de synchronisation. Harmonia ne la voit jamais."
 };

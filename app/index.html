@@ -73,10 +73,16 @@
       </div>
 
       <div id="orFields" class="server-fields" hidden>
-        <label>Your key, OpenRouter or AllModels
-          <input id="orKey" type="password" placeholder="sk-or-… or sk_live_…" autocomplete="off" spellcheck="false">
+        <label>Service
+          <select id="orHost">
+            <option value="openrouter">OpenRouter · fastest, with web search and voices (recommended)</option>
+            <option value="allmodels">AllModels · the same models with their refusals removed</option>
+          </select>
         </label>
-        <p class="fine"><a id="orKeyLink" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">Make a key at OpenRouter</a> (recommended: the fastest, with web search and Grok's voices) or <a href="https://dash.allmodels.io/api-keys" target="_blank" rel="noopener">at AllModels</a> (the same models with their refusals removed, held to the doctrine in Harmonia's tests). The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.</p>
+        <label>Your key
+          <input id="orKey" type="password" placeholder="sk-or-…" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="fine"><a id="orKeyLink" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">Make a key at OpenRouter</a>. The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.</p>
         <label>Model
           <select id="orModel"></select>
         </label>
