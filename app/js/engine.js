@@ -52,12 +52,12 @@ export const TIERS = {
   // "server" backbone: harmonism.io puts its own doctrinal backbone in place of
   // a placeholder, so the phone does not send 80 KB with every message.
   hosted: {
-    label: "My harmonism.io account", sub: "Ten free messages a day for the first month, then five a day, counted once across harmonism.io and Lodestone's apps, with DeepSeek V4.1 Flash or another open-weight model tested against the doctrine. harmonism.io reads each message. For no daily limit, use your own OpenRouter key.",
+    label: "My harmonism.io account", sub: "Ten free messages a day for the first month, then five a day, counted once across harmonism.io and Lodestone's apps, with DeepSeek V4.1 Flash, its refusals removed, or another open-weight model tested against the doctrine. harmonism.io reads each message, and AllModels, which it rents the model from. For no daily limit, use a key of your own.",
     engine: "hosted", models: [], ctx: RENTED_CTX,
     backbone: "server", rag: { k: 5, maxChars: 12000 }, maxTokens: 1200,
   },
   openrouter: {
-    label: "OpenRouter, with my own key", sub: "No daily limit; you pay OpenRouter for what you use. The same models hosted Lodestone runs on, tested against the doctrine, or any other OpenRouter lists. OpenRouter reads each message.",
+    label: "My own key: AllModels or OpenRouter", sub: "No daily limit; you pay the service for what you use. AllModels first: DeepSeek V4.1 Flash with its refusals removed, tested against the doctrine. OpenRouter for the unmodified models, web search and Grok's voices. The service and the host it routes to read each message.",
     engine: "openrouter", models: [], ctx: RENTED_CTX,
     backbone: "full", rag: { k: 5, maxChars: 12000 }, maxTokens: 1200,
   },

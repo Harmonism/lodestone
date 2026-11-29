@@ -22,12 +22,12 @@ VERSION=$(python3 -c "import json; print(json.load(open('manifest.json'))['versi
 APPJS="../lodestone/app/js"
 [ -d "$APPJS" ] || { echo "lodestone/app/js not found next to this folder"; exit 1; }
 mkdir -p lib
-for m in store.js sync.js unlock.js syncwire.js phone.js sse.js native.js hp.js held.js route.js; do cp "$APPJS/$m" lib/; done
+for m in store.js sync.js unlock.js syncwire.js phone.js hosts.js sse.js native.js hp.js held.js route.js; do cp "$APPJS/$m" lib/; done
 python3 - <<'PY'
 import hashlib, pathlib, re
 sw = pathlib.Path("../lodestone/app/sw.js").read_text()
 v = re.search(r'VERSION = "([^"]+)"', sw).group(1)
-h = hashlib.sha256(b"".join(pathlib.Path("lib", m).read_bytes() for m in sorted(["store.js","sync.js","unlock.js","syncwire.js","phone.js","sse.js","native.js","hp.js","held.js","route.js"]))).hexdigest()[:12]
+h = hashlib.sha256(b"".join(pathlib.Path("lib", m).read_bytes() for m in sorted(["store.js","sync.js","unlock.js","syncwire.js","phone.js","hosts.js","sse.js","native.js","hp.js","held.js","route.js"]))).hexdigest()[:12]
 pathlib.Path("lib/FROM-APP.txt").write_text(f"Copied from lodestone/app/js by build.sh. Do not edit here.\napp shell: {v}\nmodules sha256: {h}\n")
 # Every relative import of a copied module must resolve inside lib/: one that
 # does not (October 18, 2026: sync.js briefly imported canon.js) stops the

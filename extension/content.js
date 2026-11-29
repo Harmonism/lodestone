@@ -42,7 +42,7 @@
   // Signed in to harmonism.io in the options page: the turn goes into the
   // practitioner's own Lodestone memory. Asked of the worker, which holds the sign-in.
   let memory = false;
-  let byok = false;   // answered under the practitioner's own OpenRouter key: no anonymous allowance applies
+  let byok = false;   // answered under the practitioner's own key (AllModels or OpenRouter): no anonymous allowance applies
   function refreshMemory(then) {
     try {
       chrome.runtime.sendMessage({ type: "lodestone-status" }, (st) => {
@@ -404,7 +404,7 @@
       '<div class="mn-chat-title">Lodestone</div>' +
       '<div class="mn-chat-sub"></div>' +
       '<button class="mn-chat-readings" title="Every page Lodestone has read with you, with its address">All readings</button>' +
-      '<button class="mn-chat-readings mn-chat-options" title="Sign in to harmonism.io, add your OpenRouter key, and other settings">' + (memory ? "Settings" : "Sign in") + '</button>' +
+      '<button class="mn-chat-readings mn-chat-options" title="Sign in to harmonism.io, add your own key, and other settings">' + (memory ? "Settings" : "Sign in") + '</button>' +
       '<button class="mn-chat-close" aria-label="Close">&times;</button>' +
       "</div>" +
       '<div class="mn-messages"></div>' +
