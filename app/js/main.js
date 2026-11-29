@@ -4,7 +4,7 @@ import * as corpusPack from "./corpus.js";
 import { Retriever, wantsWhole, wholeArticle, isFollowUp } from "./retrieval.js";
 import { Embedder } from "./embedder.js";
 import { TIERS, MODELS, probeWebGPU, DeviceEngine, ServerEngine, ReaderEngine, isHandheld, isIOS, localInferenceAvailable, defaultModelFor, smallerModelThan, RENTED_CTX, OWNED_CTX, MODEL_CTX, OPEN_CTX, OPEN_MAX_TOKENS, OPEN_MAX_CAP } from "./engine.js";
-import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, useHost, useSavedHost, activeHost } from "./phone.js";
+import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, modelOn, useHost, useSavedHost, activeHost } from "./phone.js";
 // The own key's service now: OpenRouter or AllModels.
 const ownHost = () => HOSTS[activeHost()];
 import { routeTurn } from "./route.js";
@@ -582,12 +582,19 @@ async function showSetup() {
 
   // OpenRouter, under the practitioner's own key
   const fillOr = () => {
-    const sel = $("#orModel"), keep = sel.value || orSaved || RECOMMENDED[0]?.id;
+    // The model kept across a refill, as the active service serves it ("__other" is the
+    // choice of typing an id, never an id: it once landed in the id field).
+    const sel = $("#orModel");
+    let keep = (sel.value === "__other" ? $("#orOther").value.trim() : sel.value) || orSaved;
+    keep = (keep && modelOn(activeHost(), keep)) || RECOMMENDED[0]?.id;
     sel.innerHTML = "";
     for (const m of RECOMMENDED) sel.append(el("option", { value: m.id, title: modelInfo(m.id) }, `${m.label} · ${m.maker} · tested with Lodestone`));
     for (const m of OFFERED) sel.append(el("option", { value: m.id }, `${m.label} · ${m.maker} · not recommended · doctrinal fidelity`));
     sel.append(el("option", { value: "__other" }, `Another model on ${ownHost().name}…`));
     $("#orKeyLink").href = ownHost().keysUrl;
+    $("#orKeyLink").textContent = `Make a key at ${ownHost().name}`;
+    $("#orKey").placeholder = ownHost().keyHint;
+    $("#orHost").value = activeHost();
     if ([...RECOMMENDED, ...OFFERED].some(m => m.id === keep)) sel.value = keep;
     else if (keep) { sel.value = "__other"; $("#orOther").value = keep; }
     showModelInfo("#orModel", "#orModelInfo");
@@ -607,6 +614,7 @@ async function showSetup() {
     }
     if (!k) return;
     $("#orKey").value = k;
+    if (hostOfKey(k) !== activeHost()) { useHost(hostOfKey(k)); fillOr(); }
     ready.openrouter = !!orSaved;
     $("#orStatus").textContent = fromSync ? "Your key came with your synced memory." : orSaved ? "A key is saved on this device." : "";
     if (!ready.openrouter) $("#orTest").click();   // proved once with the chosen model, no paste needed
@@ -622,10 +630,17 @@ async function showSetup() {
     if (v && hostOfKey(v) !== activeHost()) { useHost(hostOfKey(v)); $("#orModel").value = ""; fillOr(); }
     if (keyLooksWhole(v)) orAuto = setTimeout(() => $("#orTest").click(), 600);
   };
+  // The service, chosen outright; a key pasted from the other service switches it too.
+  $("#orHost").onchange = () => {
+    useHost($("#orHost").value); fillOr(); orChanged();
+    const v = $("#orKey").value.trim();
+    if (v && hostOfKey(v) !== activeHost()) $("#orStatus").textContent = `This key is ${HOSTS[hostOfKey(v)].name}'s: paste a key from ${ownHost().name}.`;
+  };
   $("#orModel").onchange = () => { orChanged(); showModelInfo("#orModel", "#orModelInfo"); };
   $("#orOther").oninput = orChanged;
   $("#orTest").onclick = async () => {
     const st = $("#orStatus"), model = orModel();
+    if (hostOfKey($("#orKey").value) !== activeHost()) { st.textContent = `This key is ${HOSTS[hostOfKey($("#orKey").value)].name}'s: paste a key from ${ownHost().name}, or choose ${HOSTS[hostOfKey($("#orKey").value)].name} above.`; return; }
     st.textContent = `Asking ${HOSTS[hostOfKey($("#orKey").value)].name}…`;
     try {
       await testOpenRouter($("#orKey").value, model);
