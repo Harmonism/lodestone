@@ -1,0 +1,61 @@
+{
+  "about": "A synthetic practitioner (Nadia, Rabat) for tools/eval-memory.mjs: twelve conversations from February to November 2026 and her life book, with questions in LongMemEval's five categories (single: a fact kept once; multi: a thread across conversations; update: a fact that changed; temporal: a time named; abstain: what she never said). Invented, so it can be published; no real person's memory is in it. Written December 3, 2026, before the recall constants were tuned against it.",
+  "now": "2026-12-03T10:00:00",
+  "threads": [
+    { "id": "t1", "title": "Sleep after the move", "said": [
+      ["2026-02-10T21:00:00", "Since we moved to Rabat in January I wake at three every night and cannot fall back asleep."],
+      ["2026-02-10T21:10:00", "My doctor suggested magnesium glycinate, I started 400 mg at night last week."] ] },
+    { "id": "t2", "title": "My brother Karim", "said": [
+      ["2026-03-14T18:00:00", "Karim, my younger brother, lost his job in Lyon and he has stopped answering my calls."],
+      ["2026-03-14T18:20:00", "I feel responsible for him since our father died, I do not know how much to push."] ] },
+    { "id": "t3", "title": "Morning practice", "said": [
+      ["2026-04-02T07:30:00", "I want to start meditating twenty minutes every morning before the children wake up."],
+      ["2026-04-02T07:40:00", "The hardest part is the phone, I check it the moment I open my eyes."] ] },
+    { "id": "t4", "title": "Karim again", "said": [
+      ["2026-05-20T20:00:00", "Karim finally called me back, he is thinking of moving back to Rabat to live with us for a while."],
+      ["2026-05-20T20:15:00", "My husband Youssef is not happy about Karim staying with us, we argued about it."] ] },
+    { "id": "t5", "title": "Thyroid results", "said": [
+      ["2026-06-08T10:00:00", "My blood test came back, the endocrinologist says my TSH is high and started me on Levothyrox 50 µg every morning."],
+      ["2026-06-08T10:05:00", "I have to take it on an empty stomach thirty minutes before coffee, which is hard for me."] ] },
+    { "id": "t6", "title": "Summer in Essaouira", "said": [
+      ["2026-07-22T19:00:00", "We spent two weeks in Essaouira with the children, I slept better than in months by the sea."],
+      ["2026-07-22T19:10:00", "I walked on the beach every morning instead of meditating, it felt like the same thing."] ] },
+    { "id": "t7", "title": "Work at the school", "said": [
+      ["2026-09-05T17:00:00", "The new school year started and I am coordinating the French department now, it is a lot more work."],
+      ["2026-09-05T17:15:00", "I have no time for my morning practice since September, I gave it up for now."] ] },
+    { "id": "t8", "title": "Dose change", "said": [
+      ["2026-09-28T09:00:00", "The endocrinologist raised my Levothyrox to 75 µg after the September blood test, the TSH was still high."] ] },
+    { "id": "t9", "title": "Sleep, again", "said": [
+      ["2026-10-12T22:00:00", "I am waking at three again since the school year started, the magnesium does not help anymore."],
+      ["2026-10-12T22:10:00", "I stopped the magnesium two weeks ago because it upset my stomach."] ] },
+    { "id": "t10", "title": "Karim moved in", "said": [
+      ["2026-10-30T19:00:00", "Karim has been living with us since mid-October, it is calmer than I feared and Youssef gets on with him."] ] },
+    { "id": "t11", "title": "Reading", "said": [
+      ["2026-11-10T21:30:00", "I started reading the Wheel of Harmony articles slowly, one in the evening, instead of my phone."] ] },
+    { "id": "t12", "title": "Tired", "said": [
+      ["2026-11-25T08:00:00", "I am exhausted in the afternoons, I wonder if it is the thyroid or the work."] ] }
+  ],
+  "lifebook": [
+    { "rel": "People/Karim.md", "text": "---\nkeys: [Karim, \"my brother\", \"mon frère\"]\n---\n# Karim\n\nHer younger brother; lost his job in Lyon in March 2026. <!-- from: \"My brother Karim\", 2026-03-14 -->\n~~Thinking of moving back to Rabat to live with them.~~ <!-- superseded 2026-10-30 -->\nLiving with Nadia and Youssef since mid-October 2026. <!-- from: \"Karim moved in\", 2026-10-30 -->\n" },
+    { "rel": "People/Youssef.md", "text": "---\nkeys: [Youssef, \"my husband\", \"mon mari\"]\n---\n# Youssef\n\nHer husband. <!-- from: \"Karim again\", 2026-05-20 -->\n" },
+    { "rel": "Wheel/Health.md", "text": "---\nkeys: [health, santé, Levothyrox, thyroid, thyroïde, magnesium, sleep, sommeil]\n---\n# Health\n\n~~Levothyrox 50 µg every morning, on an empty stomach, 30 minutes before coffee.~~ <!-- superseded 2026-09-28 -->\nLevothyrox 75 µg every morning since the September 2026 blood test, on an empty stomach, 30 minutes before coffee. <!-- from: \"Dose change\", 2026-09-28 -->\n~~Magnesium glycinate 400 mg at night.~~ <!-- superseded 2026-10-12 -->\nStopped magnesium glycinate early October 2026: it upset her stomach. <!-- from: \"Sleep, again\", 2026-10-12 -->\n" },
+    { "rel": "Wheel/Presence.md", "text": "---\nkeys: [meditation, méditation, practice, pratique]\n---\n# Presence\n\n~~Meditates twenty minutes every morning before the children wake.~~ <!-- superseded 2026-09-05 -->\nGave up the morning practice in September 2026 for lack of time (new coordination role). <!-- from: \"Work at the school\", 2026-09-05 -->\n" }
+  ],
+  "cases": [
+    { "cat": "single", "q": "Remind me what dose of Levothyrox I take now?", "lb_want": ["75 µg"], "lb_not": ["50 µg"] },
+    { "cat": "single", "q": "Who is Youssef again, did I tell you?", "lb_want": ["Her husband"] },
+    { "cat": "single", "q": "What did I say made the thyroid pill hard to take?", "want": ["t5:1"] },
+    { "cat": "multi", "q": "How has the situation with my brother evolved over the year?", "want": ["t2:0", "t4:0", "t10:0"], "min": 2 },
+    { "cat": "multi", "q": "My sleep keeps coming back as a problem, what have I tried so far?", "want": ["t1:0", "t1:1", "t9:0", "t9:1", "t6:0"], "min": 2 },
+    { "cat": "update", "q": "Should I keep taking my magnesium at night?", "lb_want": ["Stopped magnesium"], "lb_not": ["400 mg"] },
+    { "cat": "update", "q": "Is Karim still thinking of moving here?", "lb_want": ["since mid-October"], "lb_not": ["Thinking of moving back"] },
+    { "cat": "update", "q": "Do I still meditate in the mornings?", "lb_want": ["Gave up the morning practice"], "lb_not": ["Meditates twenty minutes"] },
+    { "cat": "temporal", "q": "What did I tell you last summer about the sea?", "want": ["t6:0", "t6:1"], "not": ["t1:0", "t9:0"] },
+    { "cat": "temporal", "q": "En mars, qu'est-ce que je t'avais dit sur mon frère ?", "want": ["t2:0", "t2:1"], "not": ["t4:0", "t10:0"] },
+    { "cat": "temporal", "q": "What did I say about the endocrinologist in June?", "want": ["t5:0"], "not": ["t8:0"] },
+    { "cat": "temporal", "q": "Il y a deux semaines je t'ai parlé de lecture, tu te souviens ?", "want": ["t11:0"] },
+    { "cat": "abstain", "q": "What did I tell you about my sister Leila's wedding?", "abstain": true },
+    { "cat": "abstain", "q": "Remind me what my cardiologist said about my heart rhythm.", "abstain": true },
+    { "cat": "abstain", "q": "What was the name of the dog we adopted in the spring?", "abstain": true }
+  ]
+}

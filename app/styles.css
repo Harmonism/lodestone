@@ -1023,6 +1023,14 @@ html.threads-docked .top-settings { display: none; }
 .lb-actions { margin-top: 2px; }
 .lb-groups { display: grid; gap: 8px; }
 .lb-group { border: 1px solid var(--border-light); border-radius: 12px; padding: 0 12px; }
+/* To look at (December 3, 2026): lines of the life book worth a second look */
+.lb-checks { border-color: var(--accent, #8b6fd6); }
+.lb-check { margin: 6px 0 10px; }
+.lb-check > p { margin: 4px 0; }
+.lb-check ul { margin: 4px 0; padding-left: 18px; }
+.lb-check li { margin: 3px 0; line-height: 1.4; }
+.lb-check > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.lb-goto { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 0.85em; text-decoration: underline; }
 .lb-group > summary { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; font-weight: 600; list-style: none; }
 .lb-group > summary::-webkit-details-marker { display: none; }
 .lb-group > summary::before { content: "›"; display: inline-block; width: 10px; color: var(--text-muted); transition: transform .15s; }

@@ -3,7 +3,7 @@
 //   node tools/test-lifebook.mjs
 import fs from "fs"; import os from "os"; import path from "path"; import { createRequire } from "module";
 import { fileURLToPath } from "url";
-import { parseEntry, selectEntries, lifeBookBlock, parseProposals, newNoteText, appendedText, proposeRequest } from "../app/js/lifebook.js";
+import { parseEntry, selectEntries, lifeBookBlock, parseProposals, newNoteText, appendedText, proposeRequest, supersededText, signLines, liveBody, lintLifeBook, applyChange } from "../app/js/lifebook.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { LifeBook } = createRequire(import.meta.url)(path.join(here, "..", "desktop", "src", "lifebook.js"));
 let pass = 0, fail = 0; const ok = (c, w) => { if (c) pass++; else { fail++; console.log("FAIL", w); } };
@@ -45,6 +45,36 @@ ok(parseProposals('{"changes":[{"op":"create","path":"Health/Medications.md","te
 ok(parseProposals('{"changes":[{"op":"replace","path":"Health/Medications.md","find":"not there","replace":"y"}]}', all).length === 0, "replace of a passage not in the note dropped");
 ok(parseProposals("I think you should keep this.", all).length === 0, "prose: no proposal");
 ok(/Notes in the life book:\n- People\/Mother.md: mother/.test(proposeRequest(all, "convo", { touched: [mother] })), "request lists notes and keys");
+
+// ── provenance and validity (December 3, 2026) ──
+const day = new Date("2026-12-03T10:00:00Z");
+const rp = pr[2];
+ok(rp.supersede && rp.find === "Magnesium glycinate 400 mg at night." && rp.replace === "Magnesium glycinate 200 mg at night.", "a replace inside a line is widened to the whole line and marked supersede: " + JSON.stringify(rp));
+const sup = supersededText(rp.find, rp.replace, { title: "Sleep and magnesium" }, day);
+ok(/^~~Magnesium glycinate 400 mg at night\.~~ <!-- superseded 2026-12-03 -->\nMagnesium glycinate 200 mg at night\. <!-- from: "Sleep and magnesium", 2026-12-03 -->$/.test(sup), "the old line struck and dated, the new one signed: " + sup);
+const medsNow = parseEntry("Health/Medications.md", "# Medications\n\n" + sup + "\n", 2);
+ok(medsNow.live.includes("200 mg at night. (2026-12-03)") && !medsNow.live.includes("400 mg"), "recall reads what holds, with its day, never the struck line: " + medsNow.live);
+ok(lifeBookBlock([medsNow], 2000).includes("200 mg") && !lifeBookBlock([medsNow], 2000).includes("400 mg"), "the block carries no superseded line");
+ok(medsNow.text.includes("~~Magnesium glycinate 400 mg at night.~~"), "the struck line stays in the note for the person");
+ok(parseProposals('{"changes":[{"op":"replace","path":"Health/Medications.md","find":"200 mg","replace":"100 mg"}]}', [medsNow]).every(p => !/superseded/.test(p.find)), "a struck line is never superseded again");
+ok(signLines("## Heading\nOne fact.\n\nAnother.", { title: "T" }, day) === '## Heading\nOne fact. <!-- from: "T", 2026-12-03 -->\n\nAnother. <!-- from: "T", 2026-12-03 -->', "each line of substance signed, headings not");
+ok(appendedText("Vitamin D 2000 IU.", day, { title: "Winter" }).includes('Vitamin D 2000 IU. <!-- from: "Winter", 2026-12-03 -->'), "an append from the learning cadence is signed");
+ok(!appendedText("Vitamin D 2000 IU.", day).includes("<!--"), "an append without a source is left as it was");
+ok(newNoteText("People/Karim.md", ["Karim"], "Karim lives in Lyon.", { title: "Family" }).includes('Karim lives in Lyon. <!-- from: "Family"'), "a new note from the learning cadence is signed");
+ok(liveBody('A "quoted" fact. <!-- from: "Title with <x>", 2026-11-02 -->') === 'A "quoted" fact. (2026-11-02)', "provenance read as the day alone");
+// the queue applies the supersede as the desktop would
+const q = applyChange([{ rel: "Health/Medications.md", text: medsNow.text.replace(sup, "Magnesium glycinate 400 mg at night."), mtime: 1 }], { op: "replace", path: "Health/Medications.md", find: rp.find, replace: sup });
+ok(q[0].text.includes("~~Magnesium glycinate 400 mg at night.~~") && q[0].text.includes("200 mg at night. <!-- from:"), "a queued supersede lands as on the desktop");
+// the lint
+const twoDoses = [parseEntry("Health/Medications.md", "# Medications\n\nLevothyrox 75 µg each morning.\n", 1), parseEntry("Wheel/Health.md", "# Health\n\n### 2026-10-01\n\nLevothyrox 100 µg since the last blood test.\n", 2),
+  parseEntry("Open threads.md", "---\nalways: true\n---\n# Open threads\n\nCall the cardiologist before 2026-09-01.\nBook the dentist 2027-01-10.\n", 3)];
+const lint = lintLifeBook(twoDoses, Date.UTC(2026, 11, 3));
+ok(lint.some(f => f.kind === "conflict" && f.subject === "levothyrox" && f.lines.length === 2), "two doses of one medicine flagged: " + JSON.stringify(lint));
+ok(lint.some(f => f.kind === "stale" && /cardiologist/.test(f.line)) && !lint.some(f => f.kind === "stale" && /dentist/.test(f.line)), "an open thread past its date flagged, a future one not");
+ok(lint.some(f => f.kind === "undated" && /75 µg/.test(f.line)) && !lint.some(f => f.kind === "undated" && /100 µg/.test(f.line)), "a line with no day flagged undated, one under a dated heading not");
+ok(!lintLifeBook([medsNow]).some(f => f.kind === "conflict"), "a superseded dose is not a conflict");
+ok(/Lines that may no longer hold:\n- These lines give levothyrox different figures/.test(proposeRequest(twoDoses, "convo", { lint })), "the lint reaches the learning model as lines to look at");
+ok(!proposeRequest([medsNow], "c", { touched: [medsNow] }).includes("~~"), "the learning model is shown what holds, not the struck lines");
 
 // ── the writer, in a temporary vault ──
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lifebook-")); const vault = path.join(tmp, "Vault"); fs.mkdirSync(vault);

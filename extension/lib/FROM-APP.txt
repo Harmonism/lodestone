@@ -1,3 +1,3 @@
 Copied from lodestone/app/js by build.sh. Do not edit here.
-app shell: munai-offline-shell-v120
-modules sha256: a995f6d210bd
+app shell: lodestone-shell-v140
+modules sha256: d53a3b9e880b
