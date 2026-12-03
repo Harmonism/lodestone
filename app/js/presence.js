@@ -125,19 +125,106 @@ export function stems(text) {
   return out;
 }
 
+// ─── Recall with its context, its time and its people (December 3, 2026) ────
+// Three changes taken from the memory systems of 2025–26. (1) A passage is
+// embedded with what it was part of: the conversation's title, the people of the
+// life book it names, the pillar it concerns (Anthropic's contextual retrieval,
+// 2024: a chunk embedded with its context failed 35% less often). Kept as `ctx`,
+// read by the word test too; `cv` marks the passages embedded so, and older ones
+// are embedded again in the background. (2) A message that names a time ("last
+// spring", "en mars", "il y a deux semaines") recalls only from that time, a
+// little more readily (Zep and Hindsight filter by time; LongMemEval's temporal
+// questions are where plain similarity fails). (3) A message that names a person
+// of the life book (a People/ note, by its keys) recalls what was said about that
+// person a little more readily: the person is the way in (Agent Zero Memory's
+// entity layer, at the scale of one life). The season names follow the northern
+// hemisphere's calendar.
+export const RECALL_CV = 2;
+const foldText = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
+const wordIn = (hay, key) => new RegExp(`(?<![\\p{L}\\p{N}])${foldText(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "u").test(hay);
+
+/** What a passage was part of, embedded with it: "“Title” · about Karim, Maman · Health". */
+export function recallContext({ title = "", people = [], pillar = "" } = {}) {
+  return [title && `“${String(title).trim()}”`, people.length ? `about ${people.join(", ")}` : "", pillar || ""].filter(Boolean).join(" · ");
+}
+
+/** The people of the life book named in `text`: people [{ name, keys }] → names. */
+export function peopleIn(text, people = []) {
+  const hay = foldText(text);
+  return people.filter(p => (p.keys || []).some(k => String(k).length >= 2 && wordIn(hay, k))).map(p => p.name);
+}
+
+const MONTHS = [
+  ["january", "janvier", "enero"], ["february", "fevrier", "febrero"], ["march", "mars", "marzo"], ["april", "avril", "abril"],
+  ["may", "mai", "mayo"], ["june", "juin", "junio"], ["july", "juillet", "julio"], ["august", "aout", "agosto"],
+  ["september", "septembre", "septiembre"], ["october", "octobre", "octubre"], ["november", "novembre", "noviembre"], ["december", "decembre", "diciembre"]];
+const SEASONS = { spring: 2, printemps: 2, primavera: 2, summer: 5, ete: 5, verano: 5, autumn: 8, fall: 8, automne: 8, otono: 8, winter: 11, hiver: 11, invierno: 11 };
+const NUM = { one: 1, a: 1, an: 1, two: 2, three: 3, four: 4, five: 5, six: 6, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5 };
+
+/** The span of time a message names, { from, to, label } in ms, or null. */
+export function timeRange(text, now = Date.now()) {
+  const t = foldText(text).replace(/[’']/g, "'");
+  const d = new Date(now), day = 864e5;
+  const sod = x => { const y = new Date(x); y.setHours(0, 0, 0, 0); return y.getTime(); };
+  const span = (from, to, label) => ({ from, to: Math.min(to, now + day), label });
+  if (/\b(yesterday|hier|ayer)\b/.test(t)) return span(sod(now - day), sod(now), "yesterday");
+  if (/\b(last|past) week\b|\bla semaine (derniere|passee)\b|\bla semana pasada\b/.test(t)) return span(sod(now - 14 * day), now, "last week");
+  if (/\bthis week\b|\bcette semaine\b|\besta semana\b/.test(t)) return span(sod(now - 7 * day), now, "this week");
+  if (/\b(last|past) month\b|\ble mois (dernier|passe)\b|\bel mes pasado\b/.test(t)) return span(new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), new Date(d.getFullYear(), d.getMonth(), 1).getTime(), "last month");
+  if (/\blast year\b|\bl'(annee|an) (derniere|dernier|passee)\b|\bel ano pasado\b/.test(t)) return span(new Date(d.getFullYear() - 1, 0, 1).getTime(), new Date(d.getFullYear(), 0, 1).getTime(), "last year");
+  let m = t.match(/\b(\d+|one|two|three|four|five|six|an?|un|une|deux|trois|quatre|cinq|uno|una|dos|tres|cuatro|cinco) (days?|weeks?|months?|jours?|semaines?|mois|dias?|semanas?|mes(?:es)?) ago\b/) ||
+          t.match(/\bil y a (\d+|un|une|deux|trois|quatre|cinq) (jours?|semaines?|mois)\b/) || t.match(/\bhace (\d+|uno|una|dos|tres|cuatro|cinco|un) (dias?|semanas?|mes(?:es)?)\b/);
+  if (m) {
+    const n = /^\d+$/.test(m[1]) ? +m[1] : (NUM[m[1]] || 1);
+    const unit = /^(day|jour|dia)/.test(m[2]) ? day : /^(week|semaine|semana)/.test(m[2]) ? 7 * day : 30 * day;
+    const at = now - n * unit;
+    return span(at - unit, at + unit, m[0]);
+  }
+  for (const [season, start] of Object.entries(SEASONS)) {
+    const re = new RegExp(`\\b(last ${season}|${season} (dernier|derniere|pasado|pasada)|(this|in the|in|au|en|a l'|l'|el|la|cet|ce|cette) ${season})\\b`);
+    const hit = t.match(re);
+    if (!hit) continue;
+    const last = /last|dernier|derniere|pasado|pasada/.test(hit[0]);
+    // The season's latest start not after now (a "last" season: the latest one already over).
+    let y = d.getFullYear(), from = new Date(y, start, 1);
+    if (from.getTime() > now) from = new Date(--y, start, 1);
+    let to = new Date(from.getFullYear(), start + 3, 1);
+    if (last && to.getTime() > now) { from = new Date(from.getFullYear() - 1, start, 1); to = new Date(from.getFullYear(), start + 3, 1); }
+    return span(from.getTime(), to.getTime(), hit[0]);
+  }
+  for (let i = 0; i < 12; i++) {
+    const names = MONTHS[i].join("|");
+    const hit = t.match(new RegExp(`\\b(in|en|during|pendant|durante|since|depuis|desde|early|late|debut|fin) (?:(?:de |d')?)(${names})(?: (20\\d\\d))?\\b`));
+    if (!hit) continue;
+    let y = hit[3] ? +hit[3] : d.getFullYear();
+    if (!hit[3] && new Date(y, i, 1).getTime() > now) y--;
+    if (/since|depuis|desde/.test(hit[1])) return span(new Date(y, i, 1).getTime(), now, hit[0]);
+    return span(new Date(y, i, 1).getTime(), new Date(y, i + 1, 1).getTime(), hit[0]);
+  }
+  m = t.match(/\b(in|en|during|pendant|durante) (20\d\d)\b/);
+  if (m && +m[2] <= d.getFullYear()) return span(new Date(+m[2], 0, 1).getTime(), new Date(+m[2] + 1, 0, 1).getTime(), m[0]);
+  return null;
+}
+
 /**
  * The passages to recall: at most `max`, two per conversation, none from the
- * conversation in progress, none forgotten, above RECALL_MIN.
- * index: [{ key, th, ts, v, text, kind }], q: the message's vector.
+ * conversation in progress, none forgotten, above RECALL_MIN; only from the
+ * `range` a message names, a little more readily there; a little more readily
+ * where they concern a person the message names (`people`: [{ name, keys }]).
+ * index: [{ key, th, ts, v, text, kind, ctx }], q: the message's vector.
  */
-export function pickRecall(index, q, { exclude = null, forgotten = new Set(), alive = null, max = 3, min = RECALL_MIN, sure = RECALL_SURE, text = "" } = {}) {
+export function pickRecall(index, q, { exclude = null, forgotten = new Set(), alive = null, max = 3, min = RECALL_MIN, sure = RECALL_SURE, text = "", range = null, people = [] } = {}) {
   const scored = [], mine = stems(text);
+  const named = people.filter(p => (p.keys || []).some(k => String(k).length >= 2 && wordIn(foldText(text), k)));
   for (const it of index) {
     if (it.th === exclude || forgotten.has(it.key) || (alive && !alive.has(it.th))) continue;
+    if (range && ((it.ts || 0) < range.from || (it.ts || 0) >= range.to)) continue;
+    const hay = it.ctx ? `${it.ctx}\n${it.text}` : it.text;
+    const who = named.length > 0 && named.some(p => p.keys.some(k => String(k).length >= 2 && wordIn(foldText(hay), k)));
     const s = dot(q, it.v);
-    if (s < min) continue;
-    let shared = 0; if (mine.size) for (const w of stems(it.text)) if (mine.has(w)) shared++;
-    if (s >= sure || shared >= 1) scored.push({ ...it, score: s + 0.01 * Math.min(shared, 3) });
+    if (s < min - (range ? 0.02 : 0) - (who ? 0.03 : 0)) continue;
+    let shared = 0; if (mine.size) for (const w of stems(hay)) if (mine.has(w)) shared++;
+    if (s >= sure || shared >= 1 || who) scored.push({ ...it, score: s + 0.01 * Math.min(shared, 3) + (who ? 0.02 : 0) });
   }
   scored.sort((a, b) => b.score - a.score);
   const per = new Map(), out = [];

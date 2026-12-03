@@ -9,7 +9,7 @@ import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, 
 const ownHost = () => HOSTS[activeHost()];
 import { routeTurn } from "./route.js";
 import * as unlock from "./unlock.js";
-import { heldBlock, personContext, buildSystem, fitMessages, withReply, estTokens, estSystemTokens, PILLARS, LEVELS, webBlock, foldersBlock, earlierBlock, fullArticleBlock, stripRetrievalNote, summaryBlock, summaryRequest, renderSummary, summaryPlan } from "./prompt.js";
+import { heldBlock, personContext, buildSystem, fitMessages, withReply, estTokens, estSystemTokens, PILLARS, LEVELS, webBlock, foldersBlock, earlierBlock, fullArticleBlock, stripRetrievalNote, summaryBlock, summaryPlan, observeRequest, reflectRequest, renderObservations, appendObservations, logWords, logForRecall, REFLECT_WORDS } from "./prompt.js";
 import { detectLang, detectCrisis, buildCrisisResponse, detectWitness, witnessBlock, governorBlock, crisisLine, emergencyLine, SELF_HARM_CATEGORIES } from "./safety.js";
 import { careCheck, indirectCare } from "./care.js";
 import * as presence from "./presence.js";
@@ -2717,12 +2717,32 @@ function recallSave() {
   R.saveT = setTimeout(async () => { if (!R.dirty) return; R.dirty = false; await store.kv.set("recall:index", { v: 1, items: [...R.items.values()] }).catch(() => {}); }, 20000);
 }
 
+// The people of the life book (its People/ notes, by their keys), for recall's context and its way in by a person (December 3, 2026).
+let recallPeopleCache = { at: 0, list: [] };
+async function recallPeople() {
+  if (Date.now() - recallPeopleCache.at < 60000) return recallPeopleCache.list;
+  let list = [];
+  try { list = (await lifeBookEntries()).filter(e => !e.off && /(^|\/)People\//i.test(e.rel)).map(e => ({ name: e.title, keys: e.keys })); } catch {}
+  recallPeopleCache = { at: Date.now(), list };
+  return list;
+}
+/** A passage as recall keeps it: its text, what it was part of (ctx, embedded with it), its vector. */
+async function recallItem(it, title, people, embed) {
+  const ctx = presence.recallContext({ title, people: presence.peopleIn(it.text, people), pillar: lifebook.guessPillar(it.text) || "" });
+  return { ...it, ctx, tt: title || "", cv: presence.RECALL_CV, v: await embed(ctx ? `${ctx}\n${it.text}` : it.text) };
+}
+
 /** A message just stored: indexed in the background. */
 function recallAdd(m) {
   const embed = recallEmbed(); if (!embed || !m?.id || BRIDGE) return;
   const text = presence.recallable(m); if (!text) return;
   setTimeout(async () => {
-    try { await recallLoad(); R.items.set("m:" + m.id, { key: "m:" + m.id, th: m.threadId, ts: m.ts || Date.now(), kind: "said", text, v: await embed(text) }); R.dirty = true; recallSave(); } catch {}
+    try {
+      await recallLoad();
+      const title = (await store.threads.list()).find(t => t.id === m.threadId)?.title || "";
+      R.items.set("m:" + m.id, await recallItem({ key: "m:" + m.id, th: m.threadId, ts: m.ts || Date.now(), kind: "said", text }, title, await recallPeople(), embed));
+      R.dirty = true; recallSave();
+    } catch {}
   }, 1500);
 }
 
@@ -2743,13 +2763,17 @@ async function recallFill() {
     // A conversation that held a moment of crisis or care is not recalled by its summary (1.13.1).
     const tender = new Set(msgs.filter(m => m.meta?.crisis || m.meta?.care).map(m => m.threadId));
     for (const [k, it] of R.items) if (k.startsWith("s:") && tender.has(it.th)) { R.items.delete(k); R.dirty = true; }
-    for (const t of threads) if (t.summary && !tender.has(t.id) && !gone.has("s:" + t.id) && R.items.get("s:" + t.id)?.through !== t.summaryThrough) todo.push({ key: "s:" + t.id, th: t.id, ts: t.updated || 0, kind: "summary", text: String(t.summary).slice(0, 900), through: t.summaryThrough });
-    const said = msgs.filter(m => !R.items.has("m:" + m.id) && !gone.has("m:" + m.id)).map(m => ({ m, text: presence.recallable(m) })).filter(x => x.text).sort((a, b) => (b.m.ts || 0) - (a.m.ts || 0)).slice(0, 2000);
+    // Passages embedded before their context was (cv), or whose conversation has since been named, are embedded again.
+    const titleOf = new Map(threads.map(t => [t.id, t.title || ""]));
+    const stale = it => !it || it.cv !== presence.RECALL_CV || (it.tt || "") !== (titleOf.get(it.th) || "");
+    for (const t of threads) if (t.summary && !tender.has(t.id) && !gone.has("s:" + t.id) && (R.items.get("s:" + t.id)?.through !== t.summaryThrough || stale(R.items.get("s:" + t.id)))) todo.push({ key: "s:" + t.id, th: t.id, ts: t.updated || 0, kind: "summary", text: logForRecall(t.summary, 900), through: t.summaryThrough });
+    const said = msgs.filter(m => stale(R.items.get("m:" + m.id)) && !gone.has("m:" + m.id)).map(m => ({ m, text: presence.recallable(m) })).filter(x => x.text).sort((a, b) => (b.m.ts || 0) - (a.m.ts || 0)).slice(0, 2000);
     for (const { m, text } of said) todo.push({ key: "m:" + m.id, th: m.threadId, ts: m.ts || 0, kind: "said", text });
     let n = 0;
+    const people = await recallPeople();
     for (const it of todo) {
       while (S.busy) await new Promise(r => setTimeout(r, 3000));
-      R.items.set(it.key, { ...it, v: await embed(it.text) }); R.dirty = true;
+      R.items.set(it.key, await recallItem(it, titleOf.get(it.th) || "", people, embed)); R.dirty = true;
       if (++n % 8 === 0) { recallSave(); await new Promise(r => setTimeout(r, 120)); }
     }
     recallSave();
@@ -2761,9 +2785,10 @@ async function recallFor(text, threadId) {
   const embed = recallEmbed(); if (!embed || text.length < 8) return [];
   await recallLoad();
   if (!R.items.size) { recallSoon(3000); return []; }
-  const [q, threads, forgotten] = await Promise.all([embed(text), store.threads.list(), store.kv.get("recall:forgotten")]);
+  const [q, threads, forgotten, people] = await Promise.all([embed(text), store.threads.list(), store.kv.get("recall:forgotten"), recallPeople()]);
   const alive = new Map(threads.map(t => [t.id, t]));
-  const picked = presence.pickRecall([...R.items.values()], q, { exclude: threadId, forgotten: new Set(forgotten || []), alive, text });
+  // A time the message names, and the people of the life book it names (December 3, 2026).
+  const picked = presence.pickRecall([...R.items.values()], q, { exclude: threadId, forgotten: new Set(forgotten || []), alive, text, range: presence.timeRange(text), people });
   return picked.map(it => ({ ...it, title: alive.get(it.th)?.title || "A conversation", date: new Date(it.ts || alive.get(it.th)?.updated || Date.now()).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) }));
 }
 
@@ -3021,22 +3046,36 @@ function scheduleSummary(thread, history, fit = null) {
     try {
       // Cut each turn shorter, then fold fewer turns, until the request fits the window.
       let turns = fold, messages = null;
+      // The observation log (December 3, 2026, prompt.js): the observer writes down what is new in the turns
+      // folded now, dated; the log grows by appending, and is condensed once by the reflector when it grows long.
       for (const maxChars of ownKey() ? [8000, 1800, 900, 400] : [1800, 900, 400]) {
-        messages = summaryRequest({ previous: thread.summary || "", turns, titleOf: p => titles.get(p), maxChars });
+        messages = observeRequest({ previous: thread.summary || "", turns, titleOf: p => titles.get(p), maxChars });
         if (estTokens(messages.map(m => m.content).join("\n")) <= room) break;
         messages = null;
       }
       while (!messages && turns.length > 2) {
         turns = turns.slice(0, Math.max(2, Math.floor(turns.length * 0.6)));
-        const m = summaryRequest({ previous: thread.summary || "", turns, titleOf: p => titles.get(p), maxChars: 400 });
+        const m = observeRequest({ previous: thread.summary || "", turns, titleOf: p => titles.get(p), maxChars: 400 });
         if (estTokens(m.map(x => x.content).join("\n")) <= room) messages = m;
       }
       if (!messages) return;
       let out = "";
       for await (const partial of S.engine.stream(messages, { maxTokens: summaryMax(), temperature: 0.2, background: true })) out = partial;
       addSideUsage(thread, usageNow(true));
-      out = renderSummary(stripRetrievalNote(out));
+      const fresh = renderObservations(stripRetrievalNote(out));
+      out = appendObservations(thread.summary || "", fresh);
       if (out.length < 40) { if (thread.side) await store.threads.put(thread); return; }
+      // Grown past its size: condensed once, kept only if the reflector returned a log (else the long one stands).
+      if (logWords(out) > (ownKey() ? REFLECT_WORDS.own : REFLECT_WORDS.local)) {
+        const rm = reflectRequest(out);
+        if (estTokens(rm.map(m => m.content).join("\n")) <= room) {
+          let r = "";
+          for await (const partial of S.engine.stream(rm, { maxTokens: summaryMax(), temperature: 0.2, background: true })) r = partial;
+          addSideUsage(thread, usageNow(true));
+          const condensed = renderObservations(stripRetrievalNote(r));
+          if (condensed.length >= 40 && logWords(condensed) < logWords(out)) out = condensed;
+        }
+      }
       thread.summary = out; thread.summaryThrough = turns[turns.length - 1].id; thread.summaryThroughTs = turns[turns.length - 1].ts || Date.now(); thread.summaryAt = Date.now();
       await store.threads.put(thread);
       if (thread === S.thread) renderChat();
@@ -3496,11 +3535,16 @@ async function proposeLifeBook(all) {
   const entries = await lifeBookEntries(true);
   const convo = (S.where ? leaveOut : x => x)(learning.conversationText(all.slice(-30)));
   const touched = lifebook.selectEntries(entries, [convo], new Map(), { depth: 0, max: 6 }).filter(e => e.why !== "always");
-  const raw = await complete(lifebook.PROPOSE_PROMPT, lifebook.proposeRequest(entries, convo, { touched }), 1200);
+  // Lines that may no longer hold, for the learning model to settle from the conversation (December 3, 2026).
+  const lint = lifebook.lintLifeBook(entries);
+  const raw = await complete(lifebook.PROPOSE_PROMPT, lifebook.proposeRequest(entries, convo, { touched, lint }), 1200);
   const props = lifebook.parseProposals(raw, entries);
   if (!props.length) return;
+  // Where each kept line came from: the conversation, by its title, and the day (lifebook.provenance).
+  const thId = [...all].reverse().find(m => m.threadId)?.threadId;
+  const src = { title: (thId && (await store.threads.list()).find(t => t.id === thId)?.title) || "" };
   for (const p of props) {
-    try { await keepLifeBook({ ...p, id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())), ts: Date.now() }, null, null, { quiet: true }); }
+    try { await keepLifeBook({ ...p, src, id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())), ts: Date.now() }, null, null, { quiet: true }); }
     catch (e) { console.warn("[life book keep]", e); }
   }
 }
@@ -3555,9 +3599,10 @@ async function keepLifeBook(pr, edited, pathIn, { quiet = false } = {}) {
   const have = entries.find(e => e.rel.toLowerCase() === target.toLowerCase());
   // A note not yet written by the desktop has no file time to check against.
   const onDisk = have && !have.pending;
-  if (pr.op === "replace") change = { op: "replace", path: target, find: pr.find, replace: text, ...(onDisk ? { mtime: pr.mtime } : {}) };
-  else if (have) change = { op: "append", path: have.rel, text: lifebook.appendedText(text), ...(onDisk ? { mtime: pr.path.toLowerCase() === have.rel.toLowerCase() ? pr.mtime : have.mtime } : {}) };
-  else change = { op: "create", path: target, text: lifebook.newNoteText(target, target.toLowerCase() === String(pr.path).toLowerCase() && pr.keys?.length ? pr.keys : lifebook.keysForPath(target), text) };
+  // What Lodestone keeps by itself is signed with its source, and a fact that changed is superseded, never erased (December 3, 2026).
+  if (pr.op === "replace") change = { op: "replace", path: target, find: pr.find, replace: pr.supersede ? lifebook.supersededText(pr.find, text, pr.src || {}) : text, ...(onDisk ? { mtime: pr.mtime } : {}) };
+  else if (have) change = { op: "append", path: have.rel, text: lifebook.appendedText(text, new Date(), pr.src || null), ...(onDisk ? { mtime: pr.path.toLowerCase() === have.rel.toLowerCase() ? pr.mtime : have.mtime } : {}) };
+  else change = { op: "create", path: target, text: lifebook.newNoteText(target, target.toLowerCase() === String(pr.path).toLowerCase() && pr.keys?.length ? pr.keys : lifebook.keysForPath(target), text, pr.src || null) };
   if (!DESKTOP) {
     // Not on this device: queued in the synced record for Lodestone Desktop to write.
     const m = (await store.kv.get("lifebook")) || { notesAt: 0, notes: [], queue: [], applied: [] };
@@ -3919,6 +3964,8 @@ async function renderLifeBookPanel({ force = false } = {}) {
 
   const kids = [pathList];
   if (LB_UI.adding) kids.push(lbNewForm(entries));
+  // Lines worth a second look (lifebook.lintLifeBook, December 3, 2026): shown, never changed by themselves.
+  if (!q && !LB_UI.filter) { const found = lifebook.lintLifeBook(entries); if (found.length) kids.push(lbChecks(found)); }
   if (!shown.length) kids.push(el("p", { class: "hint" }, entries.length ? "No note matches." : "No notes yet. Keep one from a card, with “Keep in my life book” under a message, or start one with New note."));
   for (const g of names) {
     const notes = groups.get(g).sort((a, b) => (g === "Wheel of Harmony" ? lbPillarRank(a) - lbPillarRank(b) : 0) || a.title.localeCompare(b.title));
@@ -3930,6 +3977,21 @@ async function renderLifeBookPanel({ force = false } = {}) {
   }
   if (moved.length && !LB_UI.filter && !q) kids.push(el("p", { class: "fine" }, `${moved.length} note${moved.length === 1 ? "" : "s"} moved elsewhere ${moved.length === 1 ? "is" : "are"} left switched off in the folder, not shown here.`));
   list.replaceChildren(...kids);
+}
+
+/** "To look at": one subject at two figures, an open thread past its date, lines with no day. A tap opens the note. */
+function lbChecks(found) {
+  const go = rel => { LB_UI.open.add(rel); LB_UI.shut.clear(); renderLifeBookPanel({ force: true }); setTimeout(() => [...document.querySelectorAll(".lb-note > summary .fine")].find(x => x.textContent.startsWith(rel))?.closest(".lb-note")?.scrollIntoView({ block: "center" }), 120); };
+  const line = (x, extra = "") => el("li", {}, el("span", {}, x.line), " ", el("button", { type: "button", class: "lb-goto", title: `Open ${x.rel}`, onclick: () => go(x.rel) }, x.rel), extra ? el("span", { class: "fine" }, " ", extra) : null);
+  const conflicts = found.filter(f => f.kind === "conflict"), stale = found.filter(f => f.kind === "stale"), undated = found.filter(f => f.kind === "undated");
+  const kids = [el("p", { class: "fine" }, "Lodestone reads these as they stand. Tell it what holds now in a conversation, and it keeps the old line struck and dated; or edit the note yourself.")];
+  for (const c of conflicts) kids.push(el("div", { class: "lb-check" }, el("p", {}, el("strong", {}, "Two figures for one subject"), " ", el("span", { class: "fine" }, `(${c.subject})`)), el("ul", {}, ...c.lines.map(x => line(x)))));
+  if (stale.length) kids.push(el("div", { class: "lb-check" }, el("p", {}, el("strong", {}, "Its date has passed")), el("ul", {}, ...stale.map(x => line(x)))));
+  if (undated.length) kids.push(el("details", { class: "lb-check" }, el("summary", {}, el("span", {}, "Lines with no day"), " ", el("span", { class: "n" }, String(undated.length))),
+    el("p", { class: "fine" }, "Nothing says when these were true. Where it matters, add the day to the line, or under a heading such as ### 2026-12-03."),
+    el("ul", {}, ...undated.slice(0, 60).map(x => line(x)))));
+  const n = conflicts.length + stale.length;
+  return el("details", { class: "lb-group lb-checks", ...(n ? { open: true } : {}) }, el("summary", {}, el("span", {}, "To look at"), el("span", { class: "n" }, String(n || undated.length))), el("div", { class: "lb-group-body" }, ...kids));
 }
 
 function lbNoteRow(e, entries) {

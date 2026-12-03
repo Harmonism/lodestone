@@ -20,10 +20,50 @@
 //   lifeBookBlock(selected, budgetTokens)        the <life_book> block
 //   PROPOSE_PROMPT, proposeRequest(), parseProposals()   what the learning
 //       cadence keeps, quietly (readable and correctable in Settings → Life book)
+//   provenance(), supersededText(), liveBody(), lintLifeBook()   where a kept line
+//       came from, a fact that changed kept struck and dated, never erased
 
 export const SCAN_DEPTH = 4, STICKY_TURNS = 3, MAX_ENTRIES = 12, BUDGET_SHARE = 0.12;
 
 const fold = s => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
+
+// ─── Provenance and validity (December 3, 2026) ──────────────────────────────
+// A line Lodestone keeps by itself carries where it came from, at the end of the
+// line, in a comment Obsidian's reading view hides: <!-- from: "Title", 2026-12-03 -->.
+// On the line, not under a heading, so it survives a sorting that moves lines.
+// A fact that changed (a dose, a medicine stopped, a diagnosis revised, a move)
+// is never overwritten: the old line is struck and marked superseded with the
+// day, and what holds now is written after it, with its source. Recall reads only
+// what holds, each kept line with its day; the struck lines stay in the note for
+// the person to read. Why: in memory benchmarks the failure that matters most is
+// the fact that changed (LongMemEval's knowledge updates), and in health it is the
+// dangerous one: a stopped medicine still read as current.
+export const SUPERSEDED = /<!--\s*superseded\b[^>]*-->/i;
+const COMMENT = /<!--[\s\S]*?-->/g;
+const FROM = /<!--\s*from:\s*(?:"[^"]*",\s*)?(\d{4}-\d{2}-\d{2})\s*-->/g;
+export const today = (now = new Date()) => now.toLocaleDateString("sv-SE");
+
+/** The comment that says where a kept line came from. `src`: { title } of the conversation. */
+export function provenance(src = {}, now = new Date()) {
+  const title = String(src?.title || "").replace(/["<>\r\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return `<!-- from: ${title ? `"${title}", ` : ""}${today(now)} -->`;
+}
+/** Each line of `text` that carries something, signed with its provenance. */
+export function signLines(text, src = {}, now = new Date()) {
+  const mark = provenance(src, now);
+  return String(text).split(/\r?\n/).map(l => (!l.trim() || /^#{1,6}\s/.test(l.trim()) || /<!--\s*from:/.test(l)) ? l : `${l.replace(/\s+$/, "")} ${mark}`).join("\n");
+}
+/** A note's body as recall reads it: superseded lines out, each kept line with its day, other comments out. */
+export function liveBody(body) {
+  return String(body || "").split(/\r?\n/).filter(l => !SUPERSEDED.test(l))
+    .map(l => l.replace(FROM, "($1)").replace(COMMENT, "").replace(/\s+$/, ""))
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+/** The text of a replace that keeps the old: each line of `find` struck and dated, then what holds now, signed. */
+export function supersededText(find, replace, src = {}, now = new Date()) {
+  const struck = String(find).split(/\r?\n/).map(l => (!l.trim() || /^#{1,6}\s/.test(l.trim()) || SUPERSEDED.test(l)) ? l : `~~${l.trim().replace(COMMENT, "").trim()}~~ <!-- superseded ${today(now)} -->`).join("\n");
+  return `${struck}\n${signLines(String(replace).trim(), src, now)}`;
+}
 
 function listValue(v) {
   v = String(v || "").trim();
@@ -56,7 +96,7 @@ export function parseEntry(rel, text, mtime = 0) {
     .map(k => k.trim()).filter(k => k.length >= 2))];
   const always = /^(true|yes|1)$/i.test(String(fm.always || ""));
   const off = /^(false|no|0)$/i.test(String(fm.recall ?? "true"));
-  return { rel, title, keys, always, off, body: body.trim(), text, mtime };
+  return { rel, title, keys, always, off, body: body.trim(), live: liveBody(body), text, mtime };
 }
 
 const keyRe = new Map();
@@ -86,7 +126,7 @@ export function selectEntries(entries, texts, state = new Map(), { depth = SCAN_
   for (const hay of scan) for (const e of live) if (e.keys.some(k => hasKey(hay, k))) add(e, "key");
   for (const [rel, left] of state) { const e = live.find(x => x.rel === rel); if (e && left > 0) add(e, "sticky"); }
   // One level of recursion: what the selected notes say can bring up another note.
-  const said = fold(out.map(e => e.body).join("\n"));
+  const said = fold(out.map(e => e.live ?? e.body).join("\n"));
   for (const e of live) if (!seen.has(e.rel) && e.keys.some(k => hasKey(said, k))) add(e, "linked");
   // Sticky bookkeeping: a note that came up by key stays for STICKY_TURNS more turns.
   for (const [rel, left] of [...state]) { if (left <= 1) state.delete(rel); else state.set(rel, left - 1); }
@@ -104,7 +144,8 @@ export function lifeBookBlock(selected, budget) {
     const head = `[${e.title} — Lodestone/${e.rel}]`;
     const room = budget - used - est(head) - 8;
     if (room < 40) break;
-    let body = e.body;
+    let body = liveBody(e.body);
+    if (!body) continue;
     if (est(body) > room) body = body.slice(0, Math.floor(room * 3.3)) + "\n[… the rest of this note did not fit]";
     parts.push(`${head}\n${body}`);
     used += est(head) + est(body) + 8;
@@ -118,6 +159,8 @@ export const PROPOSE_PROMPT = `You keep a practitioner's life book: Markdown not
 
 Only what the practitioner said, in their terms and with their numbers exact. Never your advice, interpretation or diagnosis, and nothing Lodestone said that they did not confirm. Prefer adding to an existing note over making a new one; propose nothing already in the notes. If nothing is worth keeping, propose nothing.
 
+When something in the notes no longer holds (a dose changed, a medicine stopped, a diagnosis revised, a move, a new role, a person's situation changed), propose a "replace": "find" is the old line exactly as it stands in the note, "replace" what holds now, with the date they gave if they gave one. The old line is not erased: it is kept struck and dated. Propose a replace only when the conversation says what holds now, never from a guess. Lines listed as possibly no longer holding are only a prompt to look: change them only if the conversation settles them.
+
 Reply with one JSON object and nothing else:
 {"changes": [
   {"op": "create", "path": "People/Mother.md", "keys": ["mother", "maman"], "text": "One line saying what this note holds.\\n\\nWhat they said."},
@@ -128,10 +171,18 @@ Reply with one JSON object and nothing else:
 Follow the life book's own layout. When it has notes under Wheel/ (one per pillar of the Wheel of Harmony: Presence, Health, Relationships, Matter, Service, Learning, Nature, Recreation) and People/ (one per person), a fact goes into the pillar note it belongs to and what concerns a person into that person's note. Otherwise paths go in the folders People/, Health/, Practices/ or Life/. Names are in the practitioner's language. Keys are the words by which the subject comes up in conversation, in the languages they use.`;
 
 /** The request: the notes there are (titles and keys, and the text of those the conversation touches), then the conversation. */
-export function proposeRequest(entries, convo, { touched = [], maxNote = 1500 } = {}) {
+export function proposeRequest(entries, convo, { touched = [], maxNote = 1500, lint = [] } = {}) {
   const index = entries.map(e => `- ${e.rel}: ${e.keys.join(", ")}`).join("\n") || "(none yet)";
-  const texts = touched.map(e => `[${e.rel}]\n${e.body.slice(0, maxNote)}`).join("\n\n");
-  return `Notes in the life book:\n${index}${texts ? `\n\nThe notes this conversation touches, as they stand:\n${texts}` : ""}\n\nThe conversation:\n${convo}`;
+  const texts = touched.map(e => `[${e.rel}]\n${plainBody(e.body).slice(0, maxNote)}`).join("\n\n");
+  const doubts = [...lint.filter(f => f.kind === "conflict"), ...lint.filter(f => f.kind === "stale")].slice(0, 6).map(f => f.kind === "conflict"
+    ? `- These lines give ${f.subject} different figures; one may no longer hold:\n${f.lines.map(x => `  [${x.rel}] ${x.line}`).join("\n")}`
+    : `- [${f.rel}] ${f.line} (its date has passed)`).join("\n");
+  return `Notes in the life book:\n${index}${texts ? `\n\nThe notes this conversation touches, as they stand:\n${texts}` : ""}${doubts ? `\n\nLines that may no longer hold:\n${doubts}` : ""}\n\nThe conversation:\n${convo}`;
+}
+
+/** A note's body without struck lines or comments: what the learning model is shown, and what the lint reads. */
+function plainBody(body) {
+  return String(body || "").split(/\r?\n/).filter(l => !SUPERSEDED.test(l)).map(l => l.replace(COMMENT, "").replace(/\s+$/, "")).join("\n").trim();
 }
 
 const SAFE_PATH = /^(?!.*(?:^|\/)\.)(?!.*\.\.)[^\\:*?"<>|\u0000-\u001f]{1,160}\.md$/i;
@@ -162,16 +213,25 @@ export function parseProposals(raw, entries) {
       if (text.length < 4 || text.length > 4000 || have.body.includes(text)) continue;
       out.push({ op, path: have.rel, text, mtime: have.mtime });
     } else if (op === "replace" && have) {
-      const find = String(c.find || ""), replace = String(c.replace || "");
-      if (!find || find === replace || have.text.split(find).length !== 2 || replace.length > 4000) continue;
-      out.push({ op, path: have.rel, find, replace, mtime: have.mtime });
+      // The learning cadence never erases: a replace states what holds now and keeps the old line struck (supersede).
+      // The passage is widened to whole lines, so a figure changed inside a line strikes that line, not a word of it.
+      const find0 = String(c.find || ""), replace0 = String(c.replace || "");
+      if (!find0 || find0 === replace0 || have.text.split(find0).length !== 2 || replace0.length > 4000) continue;
+      const at = have.text.indexOf(find0);
+      const start = have.text.lastIndexOf("\n", at) + 1, endNl = have.text.indexOf("\n", at + find0.length);
+      const find = have.text.slice(start, endNl < 0 ? have.text.length : endNl);
+      if (SUPERSEDED.test(find) || have.text.split(find).length !== 2) continue;
+      const replace = find.replace(COMMENT, "").replace(/\s+$/, "").replace(find0.replace(COMMENT, "").trim(), () => replace0.trim());
+      if (replace.trim() === find.replace(COMMENT, "").trim()) continue;
+      out.push({ op, supersede: true, path: have.rel, find, replace, mtime: have.mtime });
     }
   }
   return out;
 }
 
 /** A new note's file: keys in the frontmatter, the title as a heading, then the text. */
-export function newNoteText(path, keys, text) {
+export function newNoteText(path, keys, text, src = null) {
+  if (src) text = signLines(String(text).trim(), src);
   const name = String(path).split("/").pop().replace(/\.md$/i, "");
   // Kept answers are the practitioner's to reread, not memory Lodestone reads back (1.14.1).
   const kept = /^Kept\//i.test(path);
@@ -183,8 +243,9 @@ export function newNoteText(path, keys, text) {
 }
 
 /** An addition to a note, under the day's date. */
-export function appendedText(text, now = new Date()) {
-  return `\n### ${now.toLocaleDateString("sv-SE")}\n\n${String(text).trim()}\n`;
+export function appendedText(text, now = new Date(), src = null) {
+  const t = String(text).trim();
+  return `\n### ${now.toLocaleDateString("sv-SE")}\n\n${src ? signLines(t, src, now) : t}\n`;
 }
 
 // ─── The life book on every device (October 24, 2026) ────────────────────────
@@ -516,4 +577,69 @@ export function mergeLayouts(layouts) {
   // Unsorted last
   notes.sort((a, b) => (a.unsorted ? 1 : 0) - (b.unsorted ? 1 : 0));
   return notes.length ? { notes, invented, unsorted, moved } : null;
+}
+
+// ─── The lint (December 3, 2026) ─────────────────────────────────────────────
+// Read at the learning cadence and handed to the learning model as lines to look
+// at, never acted on by itself: two lines that give one subject different figures
+// (a medicine at two doses), an open thread whose date has passed, and, for the
+// person reading their book, lines with no day at all. The lint proposes nothing;
+// the conversation decides what holds (PROPOSE_PROMPT).
+
+const DOSE = /(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|μg|g|ml|UI|IU|gouttes|drops|comprimés?|tablets?|capsules?|gélules?|h|heures|hours)(?![\p{L}\p{N}])/giu;
+const LINT_STOP = new Set("with avec and et the les des par per each chaque every tous a au aux de du la le en at night soir matin morning day jour takes prend prise taking dose since depuis".split(" "));
+const DATED = /\b(20\d\d)-(\d\d)-(\d\d)\b|\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/;
+
+/** What a line with a figure is about: names in it, and the words just before each figure. */
+function subjectsOf(line) {
+  const out = new Set();
+  for (const m of line.matchAll(DOSE)) {
+    const before = line.slice(0, m.index).match(/[\p{L}][\p{L}'’-]*/gu) || [];
+    for (const w of before.slice(-2)) { const f = fold(w); if (f.length >= 4 && !LINT_STOP.has(f)) out.add(f); }
+  }
+  for (const w of line.match(/(?<![\p{L}])\p{Lu}[\p{L}'’-]{2,}/gu) || []) if (!NOT_NAMES.has(w)) out.add(fold(w));
+  return out;
+}
+
+/**
+ * Lines of the life book worth a second look: [{ kind: "conflict", subject, lines: [{rel, line}] },
+ * { kind: "stale", rel, line }, { kind: "undated", rel, line }]. Kept answers and switched-off notes are not read.
+ */
+export function lintLifeBook(entries, now = Date.now()) {
+  const out = [];
+  const live = entries.filter(e => !e.off && !/^Kept\//i.test(e.rel));
+  const bySubject = new Map();
+  for (const e of live) {
+    let dated = false;
+    for (const raw of String(e.body).split(/\r?\n/)) {
+      if (SUPERSEDED.test(raw)) continue;
+      if (/^#{1,6}\s/.test(raw.trim())) { if (DATED.test(raw)) dated = true; continue; }
+      const line = raw.replace(COMMENT, "").trim();
+      if (!line) continue;
+      const signed = /<!--\s*from:/.test(raw);
+      if (!dated && !signed && !DATED.test(line) && !e.always) out.push({ kind: "undated", rel: e.rel, line });
+      const doses = [...line.matchAll(DOSE)].map(m => `${m[1].replace(",", ".")} ${m[2].toLowerCase()}`);
+      if (doses.length) for (const s of subjectsOf(line)) {
+        if (!bySubject.has(s)) bySubject.set(s, []);
+        bySubject.get(s).push({ rel: e.rel, line, doses: doses.sort().join(", ") });
+      }
+      if (/open threads|fils ouverts/i.test(e.title)) {
+        const m = line.match(DATED);
+        if (m) {
+          const t = m[1] ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.UTC(+m[6], +m[5] - 1, +m[4]);
+          if (now - t > 30 * 864e5) out.push({ kind: "stale", rel: e.rel, line });
+        }
+      }
+    }
+  }
+  const seen = new Set();
+  for (const [subject, rows] of bySubject) {
+    const figures = new Set(rows.map(r => r.doses));
+    if (figures.size < 2) continue;
+    const key = rows.map(r => r.line).sort().join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ kind: "conflict", subject, lines: rows.map(({ rel, line }) => ({ rel, line })) });
+  }
+  return out;
 }
