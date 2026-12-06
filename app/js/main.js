@@ -9,7 +9,7 @@ import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, 
 const ownHost = () => HOSTS[activeHost()];
 import { routeTurn } from "./route.js";
 import * as unlock from "./unlock.js";
-import { heldBlock, personContext, buildSystem, fitMessages, withReply, estTokens, estSystemTokens, PILLARS, LEVELS, webBlock, foldersBlock, earlierBlock, fullArticleBlock, stripRetrievalNote, summaryBlock, summaryPlan, observeRequest, reflectRequest, renderObservations, appendObservations, logWords, logForRecall, REFLECT_WORDS } from "./prompt.js";
+import { heldBlock, personContext, buildSystem, languageBlock, languageName, fitMessages, withReply, estTokens, estSystemTokens, PILLARS, LEVELS, webBlock, foldersBlock, earlierBlock, fullArticleBlock, stripRetrievalNote, summaryBlock, summaryPlan, observeRequest, reflectRequest, renderObservations, appendObservations, logWords, logForRecall, REFLECT_WORDS } from "./prompt.js";
 import { detectLang, detectCrisis, buildCrisisResponse, detectWitness, witnessBlock, governorBlock, crisisLine, emergencyLine, SELF_HARM_CATEGORIES } from "./safety.js";
 import { careCheck, indirectCare } from "./care.js";
 import * as presence from "./presence.js";
@@ -2101,8 +2101,25 @@ function onLinkClick(e) {
  * what was caught, with the line for their country shown beneath (1.18); the web
  * is consulted only after it, and only when `getWeb` is given.
  */
+// A short follow-up carries no mark of its language: « Et le magnésium ? », « oui », « Combien de temps ? »
+// were read as English, so a French conversation lost its reply language mid-thread (December 6, 2026).
+// Such a message takes the language of the practitioner's last message that has one.
+function turnLang(text, history = []) {
+  const pref = S.settings.lang || "auto";
+  const own = detectLang(text, pref, null);
+  if (own) return own;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m.role !== "user" || m.meta?.notice) continue;
+    const l = detectLang(String(m.content || ""), pref, null);
+    if (l) return l;
+  }
+  return "en";
+}
+
 async function prepareTurn(text, history, { getWeb = null, files = [], folders = false, summary = null } = {}) {
-  const lang = detectLang(text, S.settings.lang || "auto");
+  const lang = turnLang(text, history);
+  S.lastLang = lang;
   const runtime = S.pack.runtime;
 
   // 1 — deterministic crisis gate (1.18, 15 November 2026). It no longer answers in the model's place:
@@ -2509,7 +2526,7 @@ async function sendOne(prefill) {
     const am = { threadId: thread.id, role: "assistant", content: "", meta: { ...hereMeta(), sources, web: web.map(r => ({ title: r.title, url: r.url })), yours: turn.yours, model: S.engine.describe(plan.model || null), witness: w?.strength || null, ...(turn.recalled?.length ? { recalled: turn.recalled } : {}), ...(turn.care ? { care: turn.care.level } : {}) } };
     // Spoken as it is written, when the mode asks for it (never in witness mode, never a crisis reply: those never reach here).
     // Not spoken: witness mode, and a care moment (1.13.1), read rather than heard in passing.
-    const speak = wantsSpeech(spoke) && !w && !turn.care && (await startSpeaking(am, detectLang(text, S.settings.lang || "auto")));
+    const speak = wantsSpeech(spoke) && !w && !turn.care && (await startSpeaking(am, turn.lang || detectLang(text, S.settings.lang || "auto")));
     if (speak && voiceSettings().mode === "voice") voiceOnly.add(am);
     const node = msgNode(am); node.classList.add("streaming", "fresh"); if (showing()) chat.append(node);
     S.liveNode = node; S.liveThread = thread.id; S.liveAm = am;
@@ -4086,22 +4103,26 @@ function duePractices() {
 // November 13, 2026: a proposal written before the app was switched to French (or by
 // a model that ignored the instruction) kept its English evidence on a French card.
 // What Lodestone heard is in the language of the app, or of the replies when set.
-const evidenceLang = () => uiLang() === "fr" || S.settings?.lang === "fr" ? "fr" : "en";
-/** English or French, by their commonest small words; `dflt` when it cannot tell. */
-const textLang = (s, dflt) => {
-  const en = (String(s || "").match(/\b(you|your|the|and|with|have|has|had|of|to|is|are|was|were|in|on)\b/gi) || []).length;
-  const fr = (String(s || "").match(/\b(vous|votre|vos|le|la|les|et|avec|de|des|du|est|une|un|au|aux|sur)\b/gi) || []).length;
-  return en > fr ? "en" : fr > en ? "fr" : dflt;
+// Beyond French (December 6, 2026): a German or Italian practitioner read their own words back in English. The
+// interface stays English for them, but what Lodestone heard is theirs, so it follows the language they write in.
+const evidenceLang = () => {
+  if (uiLang() === "fr") return "fr";
+  const set = S.settings?.lang;
+  if (set && set !== "auto" && languageName(set)) return set;
+  return S.lastLang && languageName(S.lastLang) ? S.lastLang : "en";
 };
+/** The language of a short text, by the same reading as the practitioner's messages; `dflt` when it cannot tell. */
+const textLang = (s, dflt) => detectLang(String(s || ""), "auto", dflt);
+const evidenceRule = lang => lang === "en" ? "" : `\n\nThe practitioner reads Lodestone in ${languageName(lang)}: write every "evidence" field in ${languageName(lang)}${lang === "fr" ? ', addressing them as "vous"' : ""}, whatever language the examples above are in.`;
 let evFixing = false; const evTried = new Set();
 async function fixEvidenceLang() {
   const want = evidenceLang();
   const stale = (S.learned?.pending || []).filter(pr => pr.evidence && textLang(pr.evidence, pr.lang || want) !== want && !evTried.has(pr.id));
-  if (!stale.length || evFixing || want !== "fr" || !S.engine?.stream) return;
+  if (!stale.length || evFixing || want === "en" || !S.engine?.stream) return;
   evFixing = true; stale.forEach(pr => evTried.add(pr.id));
   try {
     const src = Object.fromEntries(stale.map(pr => [pr.id, pr.evidence]));
-    const out = learning.parseJson(await complete("Translate each value of this JSON object into French, addressing the reader as \"vous\". Keep the keys. Return only the JSON object.", JSON.stringify(src), 800));
+    const out = learning.parseJson(await complete(`Translate each value of this JSON object into ${languageName(want)}${want === "fr" ? ', addressing the reader as "vous"' : ""}. Keep the keys. Return only the JSON object.`, JSON.stringify(src), 800));
     if (!out || typeof out !== "object") return;
     await freshLearned();
     for (const pr of S.learned.pending || []) if (typeof out[pr.id] === "string" && out[pr.id].trim()) { pr.evidence = out[pr.id].trim().slice(0, 240); pr.lang = want; }
@@ -5022,7 +5043,7 @@ async function learnLocally({ force = false, leaving = false } = {}) {
         if (sum.length > 40) S.learned.summary = sum.slice(0, 6000);
       }
       const evLang = evidenceLang();
-      const evRule = evLang === "fr" ? "\n\nThe practitioner reads Lodestone in French: write every \"evidence\" field in French, addressing them as \"vous\", whatever language the examples above are in." : "";
+      const evRule = evidenceRule(evLang);
       const w = learning.parseJson(await complete(learning.WHEEL_PROMPT + evRule, learning.wheelRequest(S.wheel, S.learned.wheel, evidence) + fix + evRule, 1500));
       if (w && typeof w === "object") {
         const r = learning.applyWheelUpdates(S.wheel, S.learned.wheel, w);
@@ -5183,7 +5204,9 @@ async function composeOutreach(via, { force = false } = {}) {
     while (S.busy) await new Promise(r => setTimeout(r, 2000));
     const person = personContext({ profile: S.profile, wheel: S.wheel, practices: S.practices, assessment: S.assessment, learned: learning.learnedLines(S.learned) });
     const tier = S.engine.tier;
-    const system = outreach.composeSystem({ backbone: S.pack.runtime.backbone.full, personContext: person, trigger: d.winner, name: S.profile?.name || "this practitioner" });
+    // Written unasked, so no message of theirs names the language, and nothing else did: it is the last they wrote in (December 6, 2026).
+    const lang = turnLang("", [...msgs].sort((a, b) => (a.ts || 0) - (b.ts || 0)));
+    const system = outreach.composeSystem({ backbone: S.pack.runtime.backbone.full, personContext: person, trigger: d.winner, name: S.profile?.name || "this practitioner" }) + (lang !== "en" ? "\n\n" + languageBlock(lang) : "");
     let text = "";
     for await (const part of S.engine.stream([{ role: "system", content: system }, { role: "user", content: "Compose the outreach message now." }], { maxTokens: 600, temperature: 0.7, background: true })) text = part;
     text = stripRetrievalNote(text).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
@@ -5238,7 +5261,9 @@ async function composeReview(via, { force = false } = {}) {
     const threads = new Map((await store.threads.list()).map(t => [t.id, t.title]));
     const material = (S.where ? leaveOut : x => x)(presence.weekMaterial({ msgs, practices: S.practices || [], moves: (S.learned.history || []).map(h => ({ ...h, pillar: pillarName(h.pillar), from: levelName(h.from), to: levelName(h.to) })), context: S.learned.context, from, to, threads }));
     const person = personContext({ profile: S.profile, wheel: S.wheel, practices: S.practices, assessment: S.assessment, learned: learning.learnedLines(S.learned) });
-    const system = `${presence.WEEK_INSTRUCTIONS}\n\n${person}\n\n<the_week>\n${material}\n</the_week>`;
+    // "In their language" named none and the request is English, so nothing held the review to theirs (December 6, 2026).
+    const lang = turnLang("", [...msgs].sort((a, b) => (a.ts || 0) - (b.ts || 0)));
+    const system = `${presence.WEEK_INSTRUCTIONS}\n\n${person}\n\n<the_week>\n${material}\n</the_week>` + (lang !== "en" ? "\n\n" + languageBlock(lang) : "");
     let text = "";
     for await (const part of S.engine.stream([{ role: "system", content: system }, { role: "user", content: "Write my review of this week now." }], { maxTokens: 700, temperature: 0.6, background: true })) text = part;
     text = stripRetrievalNote(text).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
