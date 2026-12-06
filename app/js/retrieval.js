@@ -16,7 +16,8 @@ const SEM_W = 0.7, KW_W = 0.3, RRF_K = 60;
 // CONT — a follow-up that borrows the previous question lifts the articles the last reply drew on.
 const AGG = 0.5, CUT = 0.8, FLOOR = 0.80, CONT = 0.3;
 
-const norm = s => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+// œ and æ do not decompose: « cœur », « sœur » stayed whole and missed the synonym table (December 6, 2026).
+const norm = s => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe").replace(/æ/g, "ae");
 const words = s => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
 
 function stem(w) {

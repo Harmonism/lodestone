@@ -13,6 +13,10 @@ const GREETINGS = new Set(["hi", "hello", "hey", "bonjour", "salut", "salam", "h
   "bye", "goodbye", "see you", "take care", "à bientôt", "a bientot", "à demain",
   "yes", "no", "oui", "non", "yeah", "nah", "yep", "nope", "ouais",
   "good", "great", "perfect", "nice", "interesting", "super", "génial", "top",
+  // The other languages' greetings and thanks (December 6, 2026): they went to the light model to be placed.
+  "ciao", "grazie", "buongiorno", "hallo", "danke", "guten morgen", "bedankt", "dank je", "goedemorgen", "merhaba",
+  "teşekkürler", "teşekkür ederim", "olá", "obrigado", "obrigada", "buenos días", "buenas noches", "привет", "спасибо",
+  "شكرا", "مرسی", "ممنون", "شکریہ", "谢谢", "你好", "ありがとう", "こんにちは", "धन्यवाद", "नमस्ते",
   "👍", "🙏", "❤️", "😊", "✅"]);
 
 const DOCTRINAL = ["logos", "dharma", "ṛta", "rta", "absolute", "absolu", "presence", "présence", "harmonism", "harmonis",

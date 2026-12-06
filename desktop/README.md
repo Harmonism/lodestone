@@ -73,7 +73,7 @@ Every library page gets a small script: the anonymous message counter reads 0, a
 | `src/remote.js` | A rented model under the practitioner's key: presets, model list, the test request, and the OpenAI → Anthropic Messages translation behind `/v1`. |
 | `src/telegram.js` | The practitioner's own Telegram bot: long polling, pairing, HTML formatting, daily practice check-ins. Answers come from a hidden page of the app in bridge mode (`?bridge=telegram`, `app/js/main.js`), so they share the window's memory and harness. |
 | `src/launcher.*`, `setup.css`, `src/phone.*` | Setup, model, library and phone screens. |
-| `engines/` | llama.cpp **b11243** builds: `darwin-arm64` (Metal), `darwin-x64`, `win32-x64-vulkan`, `linux-x64-vulkan` (Vulkan loaded dynamically, CPU fallback; Windows carries the MSVC runtime app-locally). |
+| `engines/` | llama.cpp **b13024** builds (6 Dec 2026; b11243 until then): `darwin-arm64` (Metal), `darwin-x64`, `win32-x64-vulkan`, `linux-x64-vulkan` (Vulkan loaded dynamically, CPU fallback; Windows carries the MSVC runtime app-locally). |
 | `site-en/` | The English library, unpacked from `en.tar.gz` (see below). `pack-library.js` packs it into `build-res/site-en.tar.gz`, which ships as `resources/site/` and is unpacked into the data folder on first launch: loose files with accented names (…žižek, …maté) broke the Mac signature, since a Mac stores those names in another Unicode form than the one signed on Linux. |
 
 ### Hardening (1.12, after Lode's audit)
@@ -99,7 +99,7 @@ One model per family, one per common memory size, chosen on the doctrinal-fideli
 | 30 GB + | Qwen 3.8 27B, unmodified, UD-Q4_K_M | 16.5 GB |
 | below | Qwen 3.8 27B, shown with the memory warning (the floor is 32 GB) | 16.5 GB |
 
-Also offered: Gemma 4 26B-A4B uncensored Heretic, Q4_K_M (16.8 GB, 32 GB +), untested as uncensored. Not offered, for want of an engine that loads them: DeepSeek V4.1 Flash 1017 (`deepseek41`) and GLM-5.3 Flash (`glm5-next`), absent from llama.cpp b11243 (17 Nov 2026).
+Also offered: Gemma 4 26B-A4B uncensored Heretic, Q4_K_M (16.8 GB, 32 GB +), untested as uncensored. Not offered yet: DeepSeek V4.1 Flash 1017 (`deepseek41`) and GLM-5.3 Flash (`glm5-next`). Both were absent from llama.cpp b11243 (17 Nov 2026); b13024 carries both architectures (6 Dec 2026), and each waits on loading end to end and on the fidelity suite at the quantisation offered.
 
 Retired models stay usable for anyone who has one downloaded or chosen, never a default (`retired: true`): Gemma 3 12B, Gemma 4 26B Q8_0, Gemma 4 26B SOMPOA-heresy, GLM-4.5-Air Derestricted, Qwen 3.5 27B, Qwen 3.5 35B-A3B and DeepSeek V4 Flash (April release), the last two since 17 Nov 2026. *Any other model, from Hugging Face* stays. `MUNAI_TEST_MODEL=tiny` adds a test entry.
 

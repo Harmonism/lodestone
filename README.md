@@ -16,7 +16,7 @@ It reaches practitioners three ways: the web app at lodestone.harmonism.io/app/;
 
 Lodestone is the Harmonist companion of [harmonism.io](https://harmonism.io): the web app, Lodestone Desktop (macOS, Windows, Linux) and the Android shell, from one source. Dedicated to the public domain under CC0 1.0 (`LICENSE`), like the framework it serves, the [Integral Knowledge Architecture](https://github.com/Harmonism/integral-knowledge-architecture). This tree is published from Harmonia's working folder by `tools/publish-public.sh`.
 
-Large files are not carried; `tools/fetch-assets.sh` fetches and checks them: the retrieval model's weights (Hugging Face), the current corpus pack and the English library (harmonism.io), and llama.cpp's `llama-server` for each desktop platform (release b11243, checked against `desktop/engines/*.sha256`). Then the web app runs with `python3 tools/serve.py`, and Lodestone Desktop with `cd desktop && npm install && npm start`.
+Large files are not carried; `tools/fetch-assets.sh` fetches and checks them: the retrieval model's weights (Hugging Face), the current corpus pack and the English library (harmonism.io), and llama.cpp's `llama-server` for each desktop platform (release b13024, checked against `desktop/engines/*.sha256`). Then the web app runs with `python3 tools/serve.py`, and Lodestone Desktop with `cd desktop && npm install && npm start`.
 
 The corpus pack is built from the Harmonism vault and the site's own pipeline (`tools/build-corpus.py`, `--vault` and `--astro`), which are not part of this tree; the pack the fetch script downloads is the one harmonism.io serves.
 

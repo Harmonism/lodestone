@@ -100,10 +100,22 @@ export function parseEntry(rel, text, mtime = 0) {
 }
 
 const keyRe = new Map();
+// A one-word key of seven letters or more also matches its inflected forms: "meditation" finds "meditate"
+// and "meditating", "pratique" finds "pratiquais", but "practice" does not find "practical". The key's
+// ending is cut to a stem of at least five letters, and the stem matches only with one of FORMS after it.
+// Shorter keys, names and phrases stay whole words.
+const ENDINGS = /(ations?|itions?|ements?|ments?|ions?|ings?|ers?|ed|es|e|s)$/;
+const FORMS = "(?:s|e|es|ed|ing|ings|er|ers|ion|ions|ation|ations|ate|ates|ated|ating|ement|ements|ment|ments|ais|ait|aient|ant|ons|ez|ent|ee|ees|ar|ando|ado|ada)?";
+function keyStem(k) {
+  if (!/^\p{L}{7,}$/u.test(k)) return null;
+  const s = k.replace(ENDINGS, "");
+  return s.length >= 5 && s !== k ? s : null;
+}
 function hasKey(hay, key) {
   let re = keyRe.get(key);
   if (!re) {
-    const k = fold(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    const f = fold(key), stem = keyStem(f);
+    const k = stem ? stem + FORMS : f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
     re = new RegExp(`(?<![\\p{L}\\p{N}])${k}(?![\\p{L}\\p{N}])`, "u");
     keyRe.set(key, re);
   }

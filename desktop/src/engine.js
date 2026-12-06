@@ -1,6 +1,6 @@
 // engine.js — the model engine that ships inside the app.
 //
-// It is llama.cpp's llama-server (build b11243, MIT), one build per platform:
+// It is llama.cpp's llama-server (build b13024, MIT), one build per platform:
 // Metal on Apple silicon, Vulkan on Windows and Linux with automatic fallback to
 // the CPU where no GPU driver is present. It runs as a hidden child process on a
 // private port, is never shown to the practitioner, and stops with the app.

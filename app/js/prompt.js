@@ -75,9 +75,38 @@ const LANG_NAME = {
 // Said beside every reply (16 November 2026): in the graded simulation the closing question the backbone forbids was
 // the commonest failure of register, and replies grew once the situation notes came in.
 const REPLY_FORM = `<reply_form>End on the substance, the step or the article, not on a question, unless its answer would change what you say next or a wish to die calls for the plain question; ask one question at most. Keep the reply as short as the moment allows. Add nothing about them they have not given (a place, a number of nights, a symptom, a detail of their day), and state no figure you are not sure of.</reply_form>`;
-export function replyLanguage(lang) {
+// Answers outside English read as English carried over word by word (December 6, 2026, from
+// French: "un gamin nourri dense", "déficient d'usine", "il se porte les yeux ouverts", "une
+// ligne qui ne souffre aucune exception"). The context is English and compressed, so a flash
+// model translates its turns instead of writing the language. nativeProse() says compose, not
+// translate, for every language; LANG_NOTES adds each one's punctuation and the system's terms
+// (from harmonia-astro/i18n/glossaries/{lang}.yaml, whose Arabic and Spanish names were aligned with the app's on December 6, 2026; French from TERMS-fr.md), and for French
+// the calques actually seen, each with what French writes.
+const LANG_NOTES = {
+  fr: `Calques seen in your French answers, with what French writes: « un gamin nourri dense » → « un enfant nourri d'aliments denses »; « déficient d'usine » → « défaillant de naissance »; « il fait ce qu'il fait depuis deux cent mille ans » → « il fait son œuvre depuis deux cent mille ans »; « il se porte les yeux ouverts » → « il s'assume en connaissance de cause »; « une ligne qui ne souffre aucune exception » → « une limite, sans exception »; « ce n'est pas le programme de masse » → « cela ne relève pas du calendrier de masse ». Others of the kind: « adresser » a problem → « traiter »; « faire sens » → « avoir du sens »; « supporter » for support → « soutenir »; « éventuellement » for eventually → « finalement »; « au final » → « en fin de compte ». No « gamin », « truc », « boulot ». A narrow space before : ; ? ! and inside « », decimals with a comma, thousands with a space. Le Logos and le Dharma take the article in running prose; cultivation is « culture » or « cultiver », never « formation »; disharmony is « dysharmonie ».`,
+  es: `Open questions and exclamations with ¿ and ¡. Terms: el Harmonismo, la Rueda de la Armonía, la Arquitectura de la Armonía, el Realismo Armónico.`,
+  pt: `Terms: o Harmonismo, a Roda da Harmonia, a Arquitetura da Harmonia, o Realismo Harmônico.`,
+  de: `Quotation marks „…“. Terms: der Harmonismus, das Rad der Harmonie, die Architektur der Harmonie, der Harmonische Realismus.`,
+  ru: `Quotation marks «…». Terms: Гармонизм, Колесо Гармонии, Путь Гармонии, Архитектура Гармонии, Гармонический реализм.`,
+  ar: `Arabic punctuation (، ؛ ؟). Write in the register they write in. Terms: الهارمونية، عجلة الانسجام، طريق الانسجام، هندسة الانسجام، الواقعية الهارمونية.`,
+  zh: `Full-width punctuation (，。：；？！“”). Terms: 和谐主义、和谐之轮、和谐的架构、和谐实在论.`,
+  ja: `Full-width punctuation (、。「」); the です・ます form unless they write in plain form. Terms: 調和主義、調和の輪、調和の建築、調和実在論.`,
+  hi: `End sentences with the danda (।). Terms: सामंजस्यवाद, सामंजस्य-चक्र, सामंजस्य-मार्ग, सामंजस्य-वास्तुकला, सामंजस्यिक यथार्थवाद.`,
+  fa: `Persian letters (ی, ک, not the Arabic ي, ك), the zero-width non-joiner where Persian writes it (می‌خواهم), and Persian punctuation (، ؛ ؟).`,
+  ur: `Urdu letters and punctuation: end sentences with ۔, and use ، and ؟. Write Urdu, not Hindi in Arabic letters.`,
+  tr: `Keep Turkish letters exact (ı and i, ğ, ş): a dotless ı changes the word.`,
+};
+export const languageName = lang => LANG_NAME[lang] || "";
+const nativeProse = (lang, name) => `<native_prose>Compose in ${name} from the first word, as a writer of grave, plain ${name} prose would; never carry an English sentence over clause by clause. The context above is English and often compressed, and many of its turns have no twin in ${name}: say what an English figure means the way ${name} says it, or say it plainly. Watch for English word order, English idioms rendered word for word and false friends. No slang in a grave answer. Use the polite form of address unless they address you familiarly; then mirror them. Follow ${name}'s own punctuation and number conventions, not English ones.${LANG_NOTES[lang] ? " " + LANG_NOTES[lang] : ""}</native_prose>`;
+// The language half alone, for what Lodestone writes unasked (outreach, the weekly review), where
+// REPLY_FORM's rules for a reply do not belong.
+export function languageBlock(lang) {
   const name = LANG_NAME[lang];
-  return REPLY_FORM + (name ? "\n\n" : "") + (name ? `<reply_language>The practitioner writes in ${name}. Write the whole answer in ${name}, whatever language the context above is in. You may render a quoted passage in ${name}, but keep every doctrinal term as the persona sets it (Logos, Dharma and the rest), and never soften a position in translation. The articles you cite are English: name them by their English title, never a translated one, and give an address only as a block's url states it.</reply_language>` : "");
+  return (name ? `<reply_language>The practitioner writes in ${name}. Write the whole answer in ${name}, whatever language the context above is in, composing in ${name} rather than translating the context's English. You may render a quoted passage in ${name}, but keep every doctrinal term as the persona sets it (Logos, Dharma and the rest), and never soften a position in another language. The articles you cite are English: name them by their English title, never a translated one, and give an address only as a block's url states it.</reply_language>` : "") + (name && lang !== "en" ? "\n\n" + nativeProse(lang, name) : "");
+}
+export function replyLanguage(lang) {
+  const block = languageBlock(lang);
+  return REPLY_FORM + (block ? "\n\n" + block : "");
 }
 
 // ─── Time (v99) ──────────────────────────────────────────────────────────────

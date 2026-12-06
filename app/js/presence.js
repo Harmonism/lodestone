@@ -31,11 +31,25 @@ export function advanceSitting(state, now = Date.now()) {
   return { state: { start, last, bell }, ring };
 }
 
+// Russian counts hours three ways: 21 час, 3 часа, 5 часов.
+const ruHours = n => (n % 10 === 1 && n % 100 !== 11) ? "час" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? "часа" : "часов";
 const BELL = {
   en: hours => `A pause. We have been talking for ${hours} hours. I am an AI, not a person: a guide shaped by Harmonism's corpus, and what we have spoken of becomes yours only in the body and in the day. Stand, breathe, look at something far away, drink some water. Come back if you wish; nothing here will be lost.`,
-  fr: hours => `Une pause. Nous parlons depuis ${hours} heures. Je suis une IA, pas une personne : un guide formé par le corpus de l'Harmonisme, et ce dont nous avons parlé ne devient vôtre que dans le corps et dans la journée. Levez-vous, respirez, regardez au loin, buvez un peu d'eau. Revenez si vous le souhaitez ; rien ici ne sera perdu.`,
+  fr: hours => `Une pause. Nous parlons depuis ${hours} heures. Je suis une I.A., pas une personne : un guide formé par le corpus de l'Harmonisme, et ce dont nous avons parlé ne devient vôtre que dans le corps et dans la journée. Levez-vous, respirez, regardez au loin, buvez un peu d'eau. Revenez si vous le souhaitez ; rien ici ne sera perdu.`,
   es: hours => `Una pausa. Llevamos ${hours} horas hablando. Soy una IA, no una persona: una guía formada por el corpus del Harmonismo, y lo que hemos hablado solo se vuelve tuyo en el cuerpo y en el día. Levántate, respira, mira algo lejano, bebe un poco de agua. Vuelve si quieres; nada de aquí se perderá.`,
   ar: hours => `وقفة. نتحدث منذ ${hours} ساعات. أنا ذكاء اصطناعي، لست إنسانًا: دليل صاغته نصوص الهارمونية، وما تحدثنا عنه لا يصبح لك إلا في الجسد وفي يومك. قف، تنفّس، انظر إلى شيء بعيد، اشرب قليلًا من الماء. عُد إن شئت؛ لن يضيع شيء هنا.`,
+  // The other eleven (December 6, 2026): the bell rang in English for every reader outside the first four.
+  pt: hours => `Uma pausa. Conversamos há ${hours} horas. Sou uma I.A., não uma pessoa: um guia moldado pelo corpus do Harmonismo, e o que foi dito aqui só se torna seu no corpo e no dia. Levante-se, respire, olhe para algo distante, beba um pouco de água. Volte se quiser; nada aqui se perderá.`,
+  de: hours => `Eine Pause. Wir sprechen seit ${hours} Stunden. Ich bin eine KI, kein Mensch: ein Wegweiser, geformt vom Korpus des Harmonismus, und was wir besprochen haben, wird erst im Körper und im Tag zu Ihrem. Stehen Sie auf, atmen Sie, schauen Sie in die Ferne, trinken Sie etwas Wasser. Kommen Sie zurück, wenn Sie möchten; hier geht nichts verloren.`,
+  zh: hours => `停一停。我们已经聊了${hours}个小时。我是人工智能，不是人：一个由和谐主义文献塑造的向导，我们谈过的东西，只有在身体里、在日子里，才真正属于您。站起来，呼吸，看看远处，喝点水。愿意的话再回来；这里什么都不会丢失。`,
+  ja: hours => `ひと休みしましょう。もう${hours}時間話しています。私はAIで、人ではありません。調和主義の文献に形づくられた案内役です。ここで話したことは、体と日々の中でこそあなたのものになります。立ち上がって、呼吸をして、遠くを見て、水を少し飲んでください。よければまた戻ってきてください。ここにあるものは何も失われません。`,
+  hi: hours => `एक विराम। हमें बात करते हुए ${hours} घंटे हो गए हैं। मैं एक एआई हूँ, इंसान नहीं: सामंजस्यवाद के ग्रंथों से गढ़ा गया एक मार्गदर्शक, और जो हमने कहा वह शरीर में और दिन में ही आपका बनता है। उठिए, साँस लीजिए, किसी दूर की चीज़ को देखिए, थोड़ा पानी पीजिए। चाहें तो लौट आइए; यहाँ कुछ भी खोएगा नहीं।`,
+  ru: hours => `Пауза. Мы говорим уже ${hours} ${ruHours(hours)}. Я ИИ, а не человек: проводник, сложившийся из корпуса Гармонизма, и то, о чём мы говорили, становится вашим лишь тогда, когда проживается телом и днём. Встаньте, подышите, посмотрите вдаль, выпейте немного воды. Возвращайтесь, если захотите; здесь ничего не пропадёт.`,
+  it: hours => `Una pausa. Parliamo da ${hours} ore. Sono un'IA, non una persona: una guida plasmata da un corpus, e ciò di cui abbiamo parlato diventa tuo solo nel corpo e nella giornata. Alzati, respira, guarda qualcosa di lontano, bevi un po' d'acqua. Torna se vuoi; qui non andrà perso nulla.`,
+  nl: hours => `Een pauze. We praten nu al ${hours} uur. Ik ben een AI, geen mens: een gids, gevormd door een corpus, en waar we over gesproken hebben, wordt pas van jou in je lichaam en in je dag. Sta op, adem, kijk naar iets in de verte, drink wat water. Kom terug als je wilt; hier gaat niets verloren.`,
+  tr: hours => `Bir mola. ${hours} saattir konuşuyoruz. Ben bir yapay zekâyım, bir insan değilim: bir külliyatın biçimlendirdiği bir rehber; konuştuklarımız ancak bedende ve gün içinde sizin olur. Kalkın, nefes alın, uzaktaki bir şeye bakın, biraz su için. İsterseniz geri gelin; burada hiçbir şey kaybolmayacak.`,
+  fa: hours => `یک مکث. ${hours} ساعت است که حرف می‌زنیم. من هوش مصنوعی‌ام، نه یک انسان: راهنمایی که از مجموعه‌ای از متون شکل گرفته، و آنچه گفتیم تنها در بدن و در روزتان از آنِ شما می‌شود. برخیزید، نفس بکشید، به چیزی دور نگاه کنید، کمی آب بنوشید. اگر خواستید برگردید؛ چیزی اینجا گم نمی‌شود.`,
+  ur: hours => `ایک وقفہ۔ ہمیں بات کرتے ہوئے ${hours} گھنٹے ہو گئے ہیں۔ میں مصنوعی ذہانت ہوں، انسان نہیں: متون کے ایک مجموعے سے تشکیل پانے والا رہنما، اور جو ہم نے کہا وہ صرف جسم میں اور دن میں ہی آپ کا بنتا ہے۔ اٹھیے، سانس لیجیے، کسی دور کی چیز کو دیکھیے، تھوڑا پانی پیجیے۔ چاہیں تو لوٹ آئیے؛ یہاں کچھ بھی ضائع نہیں ہوگا۔`,
 };
 export function bellText(lang, sinceMs) {
   const hours = Math.max(3, Math.floor(sinceMs / 3600000));
@@ -178,7 +192,9 @@ export function timeRange(text, now = Date.now()) {
     const n = /^\d+$/.test(m[1]) ? +m[1] : (NUM[m[1]] || 1);
     const unit = /^(day|jour|dia)/.test(m[2]) ? day : /^(week|semaine|semana)/.test(m[2]) ? 7 * day : 30 * day;
     const at = now - n * unit;
-    return span(at - unit, at + unit, m[0]);
+    // People place past events too recently (forward telescoping), so the window reaches half a unit
+    // further back than forward: "two weeks ago" looks 7 to 24.5 days back.
+    return span(at - 1.5 * unit, at + unit, m[0]);
   }
   for (const [season, start] of Object.entries(SEASONS)) {
     const re = new RegExp(`\\b(last ${season}|${season} (dernier|derniere|pasado|pasada)|(this|in the|in|au|en|a l'|l'|el|la|cet|ce|cette) ${season})\\b`);
@@ -224,7 +240,10 @@ export function pickRecall(index, q, { exclude = null, forgotten = new Set(), al
     const s = dot(q, it.v);
     if (s < min - (range ? 0.02 : 0) - (who ? 0.03 : 0)) continue;
     let shared = 0; if (mine.size) for (const w of stems(hay)) if (mine.has(w)) shared++;
-    if (s >= sure || shared >= 1 || who) scored.push({ ...it, score: s + 0.01 * Math.min(shared, 3) + (who ? 0.02 : 0) });
+    // A named span of a month or less already narrows what can come back, so inside it the meaning alone
+    // suffices: a question asked in French finds what was said in English without a word in common.
+    const narrow = range && range.to - range.from <= 31 * 864e5;
+    if (s >= sure || shared >= 1 || who || narrow) scored.push({ ...it, score: s + 0.01 * Math.min(shared, 3) + (who ? 0.02 : 0) });
   }
   scored.sort((a, b) => b.score - a.score);
   const per = new Map(), out = [];

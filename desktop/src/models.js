@@ -29,8 +29,9 @@ const BUNDLED = [
   // 24 Oct 2026 where the April release (the entry below, now retired) slipped.
   // Same architecture (deepseek4, present in all four engine builds), same five
   // parts and sizes to within a kilobyte. V4.1 Flash 1017 (architecture deepseek41)
-  // and GLM-5.3 Flash (glm5-next) do not load on llama.cpp b11243; they wait on an
-  // engine update. Sizes and hashes from the HF API, 17 Nov 2026.
+  // and GLM-5.3 Flash (glm5-next) did not load on llama.cpp b11243; b13024 (6 Dec 2026)
+  // carries both architectures. Neither is listed until it has loaded end to end and
+  // held the backbone at the quantisation offered. Sizes and hashes from the HF API, 17 Nov 2026.
   {
     id: "deepseek-v4-flash-0731",
     label: "DeepSeek V4 Flash (July) · unmodified",

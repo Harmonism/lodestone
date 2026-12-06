@@ -13,8 +13,18 @@
 // phone's language, then the reply language when it is set to French.
 
 import { FR } from "./i18n-fr.js";
+// December 6, 2026: the short strings in the other languages of lodestone.harmonism.io; a string
+// missing from a table stays English, as in French.
+import { ES } from "./i18n-es.js";
+import { PT } from "./i18n-pt.js";
+import { DE } from "./i18n-de.js";
+import { RU } from "./i18n-ru.js";
+import { AR } from "./i18n-ar.js";
+import { ZH } from "./i18n-zh.js";
+import { JA } from "./i18n-ja.js";
+import { HI } from "./i18n-hi.js";
 
-const TABLES = { fr: FR };
+const TABLES = { fr: FR, es: ES, pt: PT, de: DE, ru: RU, ar: AR, zh: ZH, ja: JA, hi: HI };
 // November 13, 2026: the page is translated text node by text node, each trimmed before
 // it is looked up, so the 57 keys written with a space at an edge (" You need a
 // harmonism.io account…", "Harmonist vocabulary: ") never matched and stayed English.
@@ -48,6 +58,10 @@ const FR_PART = { "Good morning": "Bonjour", "Good afternoon": "Bon après-midi"
 const AGO_FR = s => s === "just now" ? "à l’instant" : (s.match(/^(\d+) (min|h) ago$/) ? `il y a ${s.replace(/ ago$/, "")}` : `le ${s}`);
 const PLACE_FR = { "this device": "cet appareil", "this computer": "cet ordinateur", "your computer": "votre ordinateur" };
 const PATTERNS = {
+  // The greeting with a name, in every other table (December 6, 2026); Chinese and Japanese end on their own full stop.
+  ...Object.fromEntries(["es", "pt", "de", "ru", "ar", "zh", "ja", "hi"].map(l => [l, [
+    [/^(Good morning|Good afternoon|Good evening|Good night)(?:, (.+))?\.$/, m => { const g = TABLES[l][m[1]] || m[1]; const cjk = l === "zh" || l === "ja"; return `${g}${m[2] ? (l === "zh" ? "，" : l === "ja" ? "、" : ", ") + m[2] : ""}${cjk ? "。" : l === "hi" ? "।" : "."}`; }],
+  ]])),
   fr: [
     [/^(Good morning|Good afternoon|Good evening|Good night)(?:, (.+))?\.$/, m => `${FR_PART[m[1]]}${m[2] ? `, ${m[2]}` : ""}.`],
     [/^Delete “(.+)” from this device\?$/, m => `Supprimer « ${m[1]} » de cet appareil ?`],

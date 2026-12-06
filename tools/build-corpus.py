@@ -291,6 +291,15 @@ def main():
         (astro / "telegram-companion" / "crisis-patterns.json").read_text(encoding="utf-8"))
     crisis_php = (astro / "telegram-companion" / "companion-crisis-detector.php").read_text(encoding="utf-8")
     crisis_templates = php_array(crisis_php, "$templates =")
+    # The six languages the detector's PHP array lacks live beside it; the server merges
+    # them (companion-crisis-detector.php), so the app does too, or a German, Chinese, Japanese,
+    # Hindi, Russian or Portuguese reader on the reading tier met the crisis template in English.
+    extra_path = astro / "telegram-companion" / "crisis-templates-extra.json"
+    if extra_path.exists():
+        for cat, by_lang in json.loads(extra_path.read_text(encoding="utf-8")).items():
+            if isinstance(crisis_templates.get(cat), dict):
+                for lng, text in by_lang.items():
+                    crisis_templates[cat].setdefault(lng, text)
     crisis_resources = php_array(crisis_php, "function crisisRegionalResources")
 
     cls_php = (astro / "telegram-companion" / "companion-classifier.php").read_text(encoding="utf-8")

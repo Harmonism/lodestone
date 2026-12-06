@@ -30,7 +30,7 @@ ok(r("l'hiver dernier") === "2025-12-01..2026-03-01", "l'hiver dernier: " + r("l
 ok(r("en mars") === "2026-03-01..2026-04-01" && r("in May 2025") === "2025-05-01..2025-06-01", "a month, with or without its year");
 ok(r("in December") === "2026-12-01..2026-12-04", "the current month runs to now");
 ok(r("I may come") === null && r("the summer is hot") === null && r("en 2031") === null, "no time where none is named");
-ok(r("hace dos semanas")?.startsWith("2026-11-12") && r("yesterday") === "2026-12-02..2026-12-03", "relative times");
+ok(r("hace dos semanas")?.startsWith("2026-11-09") && r("yesterday") === "2026-12-02..2026-12-03", "relative times (\"two weeks ago\" reaches half a unit further back)");
 
 // ── people and context ──
 const folks = [{ name: "Karim", keys: ["Karim", "my brother", "mon frère"] }, { name: "Mother", keys: ["maman", "Salwa"] }];

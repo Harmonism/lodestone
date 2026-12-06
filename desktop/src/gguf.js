@@ -13,9 +13,10 @@ const fs = require("fs");
 const T = { U8: 0, I8: 1, U16: 2, I16: 3, U32: 4, I32: 5, F32: 6, BOOL: 7, STR: 8, ARR: 9, U64: 10, I64: 11, F64: 12 };
 const SIZE = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
 const HEAD = 24 * 1024 * 1024;
-// ggml's tensor types: upstream llama.cpp b11243 knows 0–42 ("should be in [0, 43)");
+// ggml's tensor types: upstream llama.cpp b13024 knows 0–43 (b11243 stopped at 42;
+// b13024 adds F8_E4M3 = 43, which DeepSeek V4.1 Flash's n-gram table uses).
 // Prism ML's fork adds its ternary packings (PQ2_0 142, PTQ1_0 143, seen in their files).
-const STANDARD_TYPES = 43;
+const STANDARD_TYPES = 44;
 const PRISM_TYPES = new Set([141, 142, 143, 144, 145]);
 
 function ggufInfo(file) {
