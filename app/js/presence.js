@@ -1,12 +1,11 @@
 // presence.js — what 1.13 adds around the conversation, after the best AI
 // companions (Kindroid's and Nomi's recall, Rosebud's weekly reflection,
-// Sesame's and Pi's voice) and the companion laws of New York (2025) and
-// California (SB 243), held to Harmonism's ground: a guide of alignment that
-// returns the practitioner to their own life, never a surrogate for it.
+// Sesame's and Pi's voice), held to Harmonism's ground: a guide of alignment
+// that returns the practitioner to their own life, never a surrogate for it.
 //
 //   the pause bell   after three hours of continuous use, once: Lodestone says
-//                    it is an AI and invites a return to the body (NY: the AI
-//                    notice at least every three hours of continuing use)
+//                    it is an AI and invites a return to the body, because a
+//                    guide returns the practitioner to their own life
 //   care blocks      what the model is told when care.js finds a care moment
 //   recall           passages of earlier conversations that bear on this one
 //   the week         the weekly review's instructions and its material
