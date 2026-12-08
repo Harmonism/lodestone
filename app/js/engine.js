@@ -185,6 +185,20 @@ export class ServerEngine {
     } catch { return "deep"; }
     finally { clearTimeout(timer); }
   }
+  // December 8, 2026: the reaction by voice (backchannel.js), through Lodestone Desktop's rented model
+  // (desktop/src/remote.js lodestone.reflex: 40 tokens, no deliberation); null on any other server.
+  async reflex(messages, { model = null, ms = 1500 } = {}) {
+    if (!this.rented?.()) return null;
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await (this.fetchImpl || fetch)(this.baseUrl + "/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", ...(this.headers ? await this.headers() : {}) },
+        body: JSON.stringify({ model: this.model, messages, stream: true, temperature: 0.6, max_tokens: 40, lodestone: { model, reflex: true } }), signal: ctrl.signal });
+      if (!res.ok) return null;
+      let out = ""; for await (const p of readSSE(res)) out = p;
+      return out.trim() || null;
+    } catch { return null; }
+    finally { clearTimeout(timer); }
+  }
   async *once(messages, { maxTokens, temperature = 0.7, background = false, depth = null, model = null, onThinking = null, lighter = false, quick = false } = {}) {
     const ctrl = new AbortController(); if (background) this.bgUsage = null; else { this.ctrl = ctrl; this.lastUsage = null; }   // a background call (learning, a summary) is not what Stop stops (1.13.1)
     const extra = this.rented?.() ? { lodestone: { depth: depth || "deep", model: model || null, thinking: !!onThinking, background, lighter, quick: !!quick } } : {};

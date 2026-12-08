@@ -23,7 +23,7 @@ import { CloudSpeaker, synthesize, providerOf, PROVIDER_LABEL, transcribe as clo
 import { wikiLookup } from "./wikilookup.js";
 import { normUsage } from "./sse.js";
 import * as voice from "./voice.js";
-import { Backchannel } from "./backchannel.js";
+import { Backchannel, isPresenceCheck, isQuestion, reactionMessages, readReaction } from "./backchannel.js";
 import { wavOf, isBackchannel, isEcho } from "./turn-core.js";
 import * as learning from "./learning.js";
 import * as lifebook from "./lifebook.js";
@@ -335,7 +335,7 @@ const replyLen = () => S.settings?.replyLen || (S.settings?.simple ? "short" : "
 const lengthBlock = () => replyLen() === "short" ? "<reply_length>\nThis practitioner asked for short replies. Two to four sentences, under 70 words: the one thing that matters most for them now, in plain words, then at most one question. No lists. If they ask for more, give more. Never shorten what their safety needs: when something sounds urgent, say plainly and first what to do now.\n</reply_length>" : "";
 // A conversation by voice (December 8, 2026): the reply is heard sentence by sentence as it is written,
 // so it is written to be heard. Per turn, after <temporal>: the cached head of the prompt is untouched.
-const spokenBlock = () => "<spoken_conversation>\nThis turn is a conversation by voice: each sentence you write is heard the moment it is written, and nothing is read. Answer as one person answers another aloud. Your first sentence is short, a few words, and goes straight to them: a brief natural reaction where one fits (in their language, such as \"Yes, exactly.\", \"Oh, that is hard.\", \"Right, so…\"), or the answer itself; never a formula, never the opening you used last time. A small sound of listening may already have been heard, so do not begin with \"mm\", \"hmm\" or \"I hear you\". Then short spoken sentences, one idea at a time: usually two to five, longer only when they ask for depth or an explanation, and then still as speech. No markdown, lists, headings, tables, links, bold, article titles or emoji; numbers, doses and times written as they are said. At most one question, at the end, and only when it serves them. Never mention that this is by voice. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.\n</spoken_conversation>";
+const spokenBlock = (said = "") => "<spoken_conversation>\nThis turn is a conversation by voice: each sentence you write is heard the moment it is written, and nothing is read. Answer as one person answers another aloud. Your first sentence is short, a few words, and goes straight to them: a brief natural reaction where one fits (in their language, such as \"Yes, exactly.\", \"Oh, that is hard.\", \"Right, so…\"), or the answer itself; never a formula, never the opening you used last time. A small sound of listening may already have been heard, so do not begin with \"mm\", \"hmm\" or \"I hear you\". Then short spoken sentences, one idea at a time: usually two to five, longer only when they ask for depth or an explanation, and then still as speech. No markdown, lists, headings, tables, links, bold, article titles or emoji; numbers, doses and times written as they are said. At most one question, at the end, and only when it serves them. Never mention that this is by voice. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now." + (said ? `\nYou have just said aloud, the moment they stopped: \"${said}\". Your reply follows it in the same breath: do not repeat or rephrase it, do not open with another reaction, go straight on.` : "") + "\n</spoken_conversation>";
 
 function applyTheme(t) {
   const mode = t === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : (t || "dark");
@@ -2257,7 +2257,7 @@ async function prepareTurn(text, history, { getWeb = null, files = [], folders =
       calibration: calib.blocks,
       reading: reading.block,
       length: lengthBlock(),
-      spoken: spoken ? spokenBlock() : "",
+      spoken: spoken ? spokenBlock(typeof spoken === "string" ? spoken : "") : "",
       prefs: firstRun.prefsBlock(S.settings, { hasProfile: !!S.assessment }),   // first-run choices (November 20, 2026)
       lang,
     } });
@@ -2487,7 +2487,7 @@ async function sendOne(prefill) {
     // a crisis or a care moment is never kept as a fact.
     const notesBefore = S.profile.notes;
     if (keep) S.profile.notes = withMemory(notesBefore, keep);
-    const turn = await prepareTurn(text, history, { getWeb, files, folders: true, summary: threadSummary(thread), spoken: talking });
+    const turn = await prepareTurn(text, history, { getWeb, files, folders: true, summary: threadSummary(thread), spoken: talking ? (S.talkSaid || true) : false });
     turnForNotice = turn;
     if (keep) {
       S.profile.notes = notesBefore;
@@ -2537,7 +2537,7 @@ async function sendOne(prefill) {
     if (speak && voiceSettings().mode === "voice") voiceOnly.add(am);
     // By voice, an answer that needs depth and is slow to begin is bridged ("let me think"), as a person would (December 8, 2026).
     let begun = false, bridgeT = 0;
-    if (speak && talking && plan.depth !== "light" && talkSoundsOn()) bridgeT = setTimeout(() => { if (!begun && T.on && speaker.key === am && !S.stopRequested) backch.say("think"); }, THINK_BRIDGE_MS);
+    if (speak && talking && plan.depth !== "light" && talkSoundsOn() && !S.talkSaid) bridgeT = setTimeout(() => { if (!begun && T.on && speaker.key === am && !S.stopRequested) backch.say("think"); }, THINK_BRIDGE_MS);
     const node = msgNode(am); node.classList.add("streaming", "fresh"); if (showing()) chat.append(node);
     S.liveNode = node; S.liveThread = thread.id; S.liveAm = am;
     const body = node.querySelector(".body"); body.classList.add("typing");
@@ -7838,9 +7838,10 @@ const T = { on: false, phase: "off", gen: 0, stream: null, ctx: null, node: null
   parts: [], inflight: 0, userTurn: false, barged: false, lastBc: 0, idleAt: 0, held: false, level: 0 };
 // The sounds of listening: a continuer in a pause the turn model finds unfinished but not a search for words
 // (0.15 ≤ p < 0.5), after two seconds of speech, four seconds apart, seven times in ten; without the turn
-// model, after six seconds of speech. An acknowledgement on four turns in five of a second or more; a bridge
-// when an answer that needs depth has not begun after 1.4 s. S.settings.talkSounds === false turns them off.
-const BC_MIN_VOICED_MS = 2000, BC_LEVEL_VOICED_MS = 6000, BC_GAP_MS = 4000, BC_SHARE = 0.7, ACK_MIN_MS = 900, ACK_SHARE = 0.8, THINK_BRIDGE_MS = 1400;
+// model, after six seconds of speech. When a turn ends, the reaction to what was said (talkRespond), written by
+// the fast model and said at once, or a sound chosen by rule where none can be had; a bridge after 2.4 s before an
+// answer that needs depth, when no reaction was said. S.settings.talkSounds === false turns them off.
+const BC_MIN_VOICED_MS = 2000, BC_LEVEL_VOICED_MS = 6000, BC_GAP_MS = 4000, BC_SHARE = 0.7, ACK_SHARE = 0.6, THINK_BRIDGE_MS = 2400;
 // Speaking over the answer for 0.4 s holds it; two minutes without a word end the conversation by voice.
 const BARGE_MS = 400, TALK_IDLE_MS = 120000;
 const talkSoundsOn = () => S.settings.talkSounds !== false;
@@ -7973,13 +7974,12 @@ async function talkHeard(ev) {
   T.phase = "writing";
   const via = dictViaProvider() ? voiceProvider() : null;
   setTalk(via ? `Writing it out through ${PROVIDER_LABEL[via]}…` : `Writing it out on ${HERE}…`);
-  // Heard: a short acknowledgement at once, on most turns, while the words are written out.
-  if (talkSoundsOn() && ev.voiced >= ACK_MIN_MS && Math.random() < ACK_SHARE) backch.say(ev.voiced >= 6000 && Math.random() < 0.5 ? "long" : "heard");
   const slot = T.parts.length; T.parts.push(""); T.inflight++;
   let text = "";
   try { text = await talkTranscribe(ev.audio); } catch (e) { toast(`Not heard: ${e.message || e}`, 5000); }
   if (!T.on || gen !== T.gen) return;
-  T.parts[slot] = text; T.inflight--;
+  T.inflight--;
+  T.parts[slot] = text;
   if (!T.inflight && !T.userTurn) talkFlush();   // otherwise they went on: the next turn's end sends all of it
 }
 
@@ -7987,7 +7987,53 @@ function talkFlush() {
   const all = T.parts.filter(Boolean).join(" ").trim();
   T.parts = [];
   if (!all) { talkListen(); return; }
-  talkSend(all, T.gen);
+  talkRespond(all, T.gen);
+}
+
+/**
+ * The reaction, then the answer (December 8, 2026). The moment the words are known, the conversation's fast
+ * model writes the reaction a present listener would make to them ("Yes, I'm here.", "Yeah… I do.", "I hear
+ * you…"), said at once in the answering voice while the full answer is prepared; the answer is told it was said.
+ * When the reaction completes the exchange ("are you there?"), nothing more is sent. A message the crisis gate or
+ * witness mode would mark gets no reaction: those are answered in full and read. Where no fast reply can be had
+ * (the harmonism.io account, a model of one's own), or it is late, a sound chosen by rule stands in.
+ */
+async function talkRespond(text, gen) {
+  T.phase = "answering"; setTalk("Lodestone is answering…");
+  let said = "";
+  const lang = detectLang(text, S.settings.lang || "auto"), rt = S.pack?.runtime || {};
+  const marked = !!(detectCrisis(text, lang, rt.crisis) || detectWitness(text, lang, rt.witness));
+  if (talkSoundsOn() && !marked) {
+    const r = await talkReaction(text);
+    if (!T.on || gen !== T.gen) return;
+    if (r && await backch.sayLine(r.say)) {
+      said = r.say;
+      if (r.enough) { talkSaidOnly(text); return; }
+    } else if (!r) {
+      // by rule: "are you there?" answered; a statement of some length acknowledged; a question left to its answer
+      if (isPresenceCheck(text) && backch.say("here")) { talkSaidOnly(text); return; }
+      if (!isQuestion(text) && text.split(/\s+/).length >= 6 && Math.random() < ACK_SHARE) backch.say("heard");
+    }
+  }
+  if (!T.on || gen !== T.gen) return;
+  S.talkSaid = said;
+  try { await talkSend(text, gen); } finally { S.talkSaid = ""; }
+}
+
+/** The fast reply for the reaction, from the conversation's own route, or null. */
+async function talkReaction(text) {
+  const eng = S.engine;
+  if (!eng?.reflex || !S.engineReady) return null;
+  const before = [...S.history].reverse().find(m => m.role === "assistant" && !m.meta?.notice)?.content || "";
+  const light = orModelNow() ? hybridLight()?.id || null : null;
+  const out = await eng.reflex(reactionMessages(text, before), { model: light, ms: 1500 }).catch(() => null);
+  return readReaction(out);
+}
+
+/** The reaction was the whole answer: nothing is sent, and Lodestone listens again once it is said. */
+function talkSaidOnly(text) {
+  logDiag("talk", `answered by the reaction alone: ${String(text).slice(0, 60)}`);
+  backch.idle().then(() => { if (T.on) talkListen(); });
 }
 
 /** Words heard over Lodestone's answer: a listener's "mm-hm" or its own voice let it go on; anything else stops it and is answered. */
