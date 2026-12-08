@@ -973,7 +973,7 @@ export class Sync {
     const ids = (await store.threads.list()).map(t => "t:" + t.id);
     for (const k of SYNCED_KV) ids.push("k:" + k);
     for (const id of Object.keys((await store.kv.get(DEVICES)) || {})) ids.push("d:" + id);
-    if (conf.key && this.secret) ids.push("s:openrouter");
+    if (conf.key && this.secret) ids.push("s:openrouter", "s:key2");   // key2: the other service's key (December 8, 2026)
     const out = new Map();
     for (const lid of ids) {
       const body = await readLocal(lid, this.secret);
@@ -999,7 +999,7 @@ export class Sync {
     if (meta.meta.epoch !== st.epoch) throw new SyncError("epoch", "The synced copy was started again on another device. Turn sync on here again to let this device back in.");
 
     const changed = new Set();
-    const keyRid = await ridOf(keys, "s:openrouter");
+    const keyRid = await ridOf(keys, "s:openrouter"), key2Rid = await ridOf(keys, "s:key2");
     await this.touchDevice();
     let local = await this.locals(keys, conf);
 
@@ -1013,6 +1013,9 @@ export class Sync {
         // The key withdrawn from sync on another device: it stops travelling
         // from here too, and stays on this device.
         if (rid === keyRid) { conf.key = false; await this.setConf({ key: false }); local.delete(rid); st.recs[rid] = { seq: rec.seq, h: null }; return; }
+        // The second key gone from the synced copy (forgotten, or key sync turned off elsewhere): kept on this
+        // device, as the first key is; it stops travelling from here until it changes.
+        if (rid === key2Rid) { local.delete(rid); st.recs[rid] = { seq: rec.seq, h: null }; return; }
         if (loc && !changedHere && await removeLocal(loc.lid, loc.body)) { local.delete(rid); changed.add(loc.lid); }
         st.recs[rid] = { seq: rec.seq, h: null };
         return;
@@ -1065,7 +1068,7 @@ export class Sync {
       for (const [rid, k] of Object.entries(st.recs)) {
         // A conversation deleted here is deleted everywhere; the key, when
         // it is no longer ticked, is taken off the server.
-        if (k.h && !local.has(rid) && (k.lid?.startsWith("t:") || rid === keyRid)) dels.push({ rid, base: k.seq });
+        if (k.h && !local.has(rid) && (k.lid?.startsWith("t:") || rid === keyRid || rid === key2Rid)) dels.push({ rid, base: k.seq });
       }
       if (!puts.length && !dels.length) break;
       const conflicts = [];
