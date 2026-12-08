@@ -7956,6 +7956,7 @@ async function talkStart() {
     } catch (e) { const on = T.on; talkEnd(); if (on) toast(`The conversation by voice could not start: ${e.message || e}`, 7000); return; }
   } finally { T.starting = false; }
   T.lastBc = 0; T.idleAt = Date.now();
+  keepAwake(true);
   talkSounds();
   toast("A conversation by voice: speak when you are ready. Esc or End stops it.", 4500);
   talkListen();
@@ -8160,6 +8161,26 @@ async function talkSend(text, gen = T.gen) {
   else talkListen();
 }
 
+// A phone that locks itself takes the microphone with it, so the screen is kept on while a conversation by voice
+// lasts (the Screen Wake Lock API; the system lets it go when the page is hidden, and it is asked for again on return).
+// Coming back to a conversation the phone suspended: the sound is resumed, and a microphone the system closed ends it.
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (!on) { const w = wakeLock; wakeLock = null; await w?.release(); return; }
+    if (wakeLock || !navigator.wakeLock || document.visibilityState !== "visible") return;
+    const w = await navigator.wakeLock.request("screen");
+    if (!T.on) { w.release().catch(() => {}); return; }
+    wakeLock = w; w.addEventListener?.("release", () => { if (wakeLock === w) wakeLock = null; });
+  } catch (e) { logDiag("talk", `wake lock: ${e?.message || e}`); }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!T.on || document.hidden) return;
+  keepAwake(true);
+  T.ctx?.resume?.().catch(() => {});
+  if (T.stream?.getAudioTracks?.().some(t => t.readyState === "ended")) talkEnd("The phone closed the microphone while it was locked. Start again when you are ready.");
+});
+
 function talkEnd(why = "") {
   if (!T.on) return;
   try { T.live?.flush("cancelled", true); } catch {}   // the answer playing is kept as far as it was heard
@@ -8177,6 +8198,7 @@ function talkEnd(why = "") {
   T.stream?.getTracks().forEach(t => t.stop()); T.stream = null;
   try { T.ctx?.close(); } catch {}
   T.ctx = null; T.held = false;
+  keepAwake(false);
   setTalk();
   if (why) toast(why, 5000);
 }
@@ -8238,6 +8260,7 @@ async function liveStart() {
   } finally { T.starting = false; }
   if (!T.on) return;
   T.idleAt = Date.now();
+  keepAwake(true);
   toast("Live: speak when you are ready. Esc or End stops it.", 4500);
   T.tick = setInterval(liveTick, 500);
 }

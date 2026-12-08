@@ -24,6 +24,7 @@ def main():
         b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
         ctx = b.new_context(**{k: v for k, v in p.devices["iPhone 13"].items() if k != "default_browser_type"}, permissions=["microphone"])
         ctx.add_init_script("try { localStorage.setItem('lodestone-signin-ask', 'never'); } catch (e) {}")
+        ctx.add_init_script("""window.__wake = []; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async t => { const l = { type: t, released: false, release: async () => { l.released = true; window.__wake.push('release'); }, addEventListener() {} }; window.__wake.push('request:' + t); return l; } } });""")
         pg = ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
         cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"}
         def xai(route):
@@ -62,6 +63,7 @@ def main():
         pg.wait_for_timeout(1500)
         ws = WS["ws"]
         check("the client secret is minted with the xAI key", WS.get("secret_auth") == "Bearer " + XAI_KEY)
+        check("the screen is kept on while Live lasts", pg.evaluate("window.__wake") == ["request:screen"], str(pg.evaluate("window.__wake")))
         su = next((s for s in WS["sent"] if s.get("type") == "session.update"), {}).get("session", {})
         ins = su.get("instructions", "")
         check("Lodestone's whole instructions go with it: persona, backbone, live block", "<doctrinal_backbone>" in ins and "<live_voice>" in ins and len(ins) > 40000, f"{len(ins)} chars")
@@ -108,8 +110,18 @@ def main():
         pg.wait_for_timeout(4000)
         check("a crisis turn: the live answer is cancelled", any(s.get("type") == "response.cancel" for s in WS["sent"][n:]))
         check("Live ends", pg.evaluate("!document.querySelector('#talkbar') || document.querySelector('#talkbar').hidden"))
+        check("and the screen is let go", pg.evaluate("window.__wake").count("release") == 1, str(pg.evaluate("window.__wake")))
         notice = pg.eval_on_selector_all(".msg", "ms => ms.map(m => m.className + ' ' + m.textContent.slice(0, 80))")
         check("the turn is answered in writing by the full pipeline, the crisis line shown", WS.get("or") and any("I am going to kill myself" in str(b) for b in WS["or"]) and any("notice" in x or "988" in x or "line" in x.lower() for x in notice[-3:]), str(notice[-2:]))
+        # the phone locked and closed the microphone: on return, the conversation ends with a word
+        pg.evaluate("() => document.querySelector('#talkBtn').hidden = false"); pg.click("#talkBtn"); pg.wait_for_timeout(2500)
+        on = pg.evaluate("!!document.querySelector('#talkbar') && !document.querySelector('#talkbar').hidden")
+        pg.evaluate("""() => { const tr = []; const orig = MediaStreamTrack.prototype; Object.defineProperty(orig, 'readyState', { configurable: true, get() { return 'ended'; } });
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); }""")
+        pg.wait_for_timeout(800)
+        off = pg.evaluate("!document.querySelector('#talkbar') || document.querySelector('#talkbar').hidden")
+        toast = pg.evaluate("[...document.querySelectorAll('.toast, #toast')].map(t => t.textContent).join(' | ')")
+        check("a microphone the locked phone closed: Live ends with a word on return", on and off and "locked" in toast, f"on={on} off={off} toast={toast[:120]}")
         pg.screenshot(path=os.path.join(ROOT, "live.png"))
         check("no page errors", not errs, "; ".join(errs[:3]))
         b.close()
