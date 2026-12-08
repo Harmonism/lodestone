@@ -84,6 +84,22 @@ def main():
         out = [s for s in WS["sent"][n:] if s.get("type") == "conversation.item.create"]
         o = out[0]["item"]["output"] if out else ""
         check("the corpus is searched on the device and the answer goes on", out and out[0]["item"]["call_id"] == "c1" and len(o) > 200 and any(s.get("type") == "response.create" for s in WS["sent"][n:]), f"{len(o)} chars: {o[:80]!r}")
+        # a turn with a search, answered before its words are written out: kept in order, as one answer
+        ws.send(json.dumps({"type": "response.done", "response": {"status": "completed"}})); pg.wait_for_timeout(600)
+        ws.send(json.dumps({"type": "input_audio_buffer.speech_started"})); ws.send(json.dumps({"type": "input_audio_buffer.speech_stopped"}))
+        ws.send(json.dumps({"type": "response.created"})); ws.send(json.dumps({"type": "response.output_item.added", "item": {"id": "a2", "type": "message"}}))
+        ws.send(json.dumps({"type": "response.output_audio_transcript.delta", "delta": "Let me check."})); ws.send(pcm)
+        ws.send(json.dumps({"type": "response.function_call_arguments.done", "name": "search_corpus", "arguments": json.dumps({"query": "Wheel"}), "call_id": "c2"}))
+        ws.send(json.dumps({"type": "response.done", "response": {"status": "completed"}}))
+        pg.wait_for_timeout(2500)
+        ws.send(json.dumps({"type": "response.created"})); ws.send(json.dumps({"type": "response.output_item.added", "item": {"id": "a3", "type": "message"}}))
+        ws.send(json.dumps({"type": "response.output_audio_transcript.delta", "delta": "Eight pillars, Presence at the centre."})); ws.send(pcm)
+        ws.send(json.dumps({"type": "response.done", "response": {"status": "completed"}}))
+        pg.wait_for_timeout(700)
+        ws.send(json.dumps({"type": "conversation.item.input_audio_transcription.completed", "transcript": "What is at the centre of the Wheel?", "item_id": "u3"}))
+        pg.wait_for_timeout(2000)
+        texts = pg.eval_on_selector_all(".msg .body", "b => b.map(x => x.textContent.trim())")
+        check("a searched answer is kept whole, after the words it answers", texts[-2:] == ["What is at the centre of the Wheel?", "Let me check. Eight pillars, Presence at the centre."], str(texts[-3:]))
         # a crisis turn
         n = len(WS["sent"])
         ws.send(json.dumps({"type": "input_audio_buffer.speech_started"})); ws.send(json.dumps({"type": "input_audio_buffer.speech_stopped"}))
