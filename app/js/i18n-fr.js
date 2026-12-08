@@ -970,7 +970,7 @@ export const FR = {
  "Use it": "L’utiliser",
  "Fetching Grok Voice's voices…": "Récupération des voix de Grok Voice…",
  "A voice of your own (its ID)…": "Une voix à vous (son identifiant)…",
- "Grok Voice's list could not be fetched: Ara and Rex are offered, and a voice of your own by its ID.": "La liste de Grok Voice n’a pas pu être récupérée : Ara et Rex sont proposées, et une voix à vous par son identifiant.",
+ "Grok Voice's list could not be fetched: Eve and Helios are offered, and a voice of your own by its ID.": "La liste de Grok Voice n’a pas pu être récupérée : Eve et Helios sont proposées, et une voix à vous par son identifiant.",
  "The new voice is heard from the next live conversation.": "La nouvelle voix s’entendra dès la prochaine conversation en direct.",
  "A voice ID is letters and digits, as xAI gives it.": "Un identifiant de voix se compose de lettres et de chiffres, tel que xAI le donne.",
  "Lodestone hears the end of each turn, writes it out, answers with the model chosen in Settings → Model and reads the answer aloud: every safeguard runs before a word is spoken.": "Lodestone entend la fin de chaque tour de parole, l'écrit, répond avec le modèle choisi dans Réglages → Modèle et lit la réponse à voix haute : chaque garde-fou passe avant qu'un mot soit dit.",

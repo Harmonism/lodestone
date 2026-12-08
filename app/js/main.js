@@ -6535,9 +6535,15 @@ const TALK_HINT = {
   needsKey: "It needs an xAI key: choose Natural voice, then paste it under A key for voice.",
 };
 // Live's voice (December 8, 2026): any of Grok Voice's voices, as xAI lists them for the key, or a voice of one's own
-// by its ID (a voice cloned at xAI); by default Ara, or Rex when the voice setting is male.
+// by its ID (a voice cloned at xAI); by default Eve, or Helios when the voice setting is male (Tahir, December 8, 2026);
+// Rex where a key's list has no Helios.
 const LIVE_SAMPLE = { en: "This is how Lodestone sounds in a live conversation.", fr: "Voici la voix de Lodestone dans une conversation en direct.", es: "Así suena Lodestone en una conversación en directo.", de: "So klingt Lodestone in einem Live-Gespräch.", pt: "É assim que o Lodestone soa numa conversa ao vivo.", ar: "هكذا يبدو صوت Lodestone في محادثة مباشرة." };
-const liveVoice = () => S.settings.liveVoice || (voiceSettings().gender === "male" ? "rex" : "ara");
+const LIVE_DEFAULT = { female: "eve", male: "helios" }, LIVE_FALLBACK = { female: "ara", male: "rex" };
+const liveDefault = () => {
+  const g = voiceSettings().gender === "male" ? "male" : "female", id = LIVE_DEFAULT[g];
+  return !liveVoiceList?.length || liveVoiceList.some(v => v.voice_id === id) ? id : LIVE_FALLBACK[g];
+};
+const liveVoice = () => S.settings.liveVoice || liveDefault();
 let liveVoiceList = null, liveVoiceAudio = null;
 async function renderLiveVoice(show) {
   const row = $("#setLiveVoiceRow"), sel = $("#setLiveVoice"), own = $("#setLiveVoiceOwnRow"), hint = $("#setLiveVoiceHint");
@@ -6549,17 +6555,17 @@ async function renderLiveVoice(show) {
     hint.textContent = "Fetching Grok Voice's voices…";
     try { liveVoiceList = await liveVoices(key); } catch (e) { liveVoiceList = []; logDiag("live", `voices: ${e.message || e}`); }
   }
-  const list = liveVoiceList?.length ? liveVoiceList : [{ voice_id: "ara", name: "Ara" }, { voice_id: "rex", name: "Rex" }];
+  const list = liveVoiceList?.length ? liveVoiceList : [{ voice_id: "eve", name: "Eve" }, { voice_id: "helios", name: "Helios" }];
   const cur = S.settings.liveVoice || "";
   const known = !cur || list.some(v => v.voice_id === cur);
   sel.replaceChildren(
-    el("option", { value: "" }, `Ara or Rex, as the voice setting (${voiceSettings().gender === "male" ? "Rex" : "Ara"})`),
+    el("option", { value: "" }, `Eve or Helios, as the voice setting (${(list.find(v => v.voice_id === liveDefault()) || { name: liveDefault() }).name})`),
     ...list.map(v => el("option", { value: v.voice_id }, v.name + (v.language ? ` · ${v.language}` : ""))),
     el("option", { value: "__own" }, known ? "A voice of your own (its ID)…" : `Your own voice: ${cur}`));
   sel.value = known ? cur : "__own";
   own.hidden = known;
   if (!known) $("#setLiveVoiceOwn").value = cur;
-  hint.textContent = liveVoiceList?.length ? `${liveVoiceList.length} voices, all multilingual. A voice cloned at xAI is chosen by its ID.` : "Grok Voice's list could not be fetched: Ara and Rex are offered, and a voice of your own by its ID.";
+  hint.textContent = liveVoiceList?.length ? `${liveVoiceList.length} voices, all multilingual. A voice cloned at xAI is chosen by its ID.` : "Grok Voice's list could not be fetched: Eve and Helios are offered, and a voice of your own by its ID.";
 }
 async function setLiveVoice(id) {
   if (id) S.settings.liveVoice = id; else delete S.settings.liveVoice;
@@ -8219,10 +8225,15 @@ async function liveStart() {
     try {
       T.ctx = new AudioContext(); T.ctx.resume?.().catch(() => {});
       if (!S.thread) { S.thread = await store.threads.create("Conversation by voice"); S.convCount = (S.convCount || 0) + 1; }
-      const sess = new LiveSession(ev => liveEvent(sess, ev));
-      T.live = sess;
-      await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(), voice: liveVoice(),
-        lang: dictCode(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
+      const open = async voice => {
+        const sess = new LiveSession(ev => liveEvent(sess, ev));
+        T.live = sess;
+        await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(), voice, lang: dictCode(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
+      };
+      const voice = liveVoice(), g = voiceSettings().gender === "male" ? "male" : "female";
+      // A default voice this key does not have (Helios is not in every list): once more in the voice before it.
+      try { await open(voice); }
+      catch (e) { if (S.settings.liveVoice || voice !== LIVE_DEFAULT[g] || !/voice/i.test(e.message || "")) throw e; try { T.live?.close(); } catch {} logDiag("live", `${voice} refused: ${e.message}`); await open(LIVE_FALLBACK[g]); }
     } catch (e) { const on = T.on; talkEnd(); if (on) toast(`Live could not start: ${e.message || e}`, 8000); return; }
   } finally { T.starting = false; }
   if (!T.on) return;

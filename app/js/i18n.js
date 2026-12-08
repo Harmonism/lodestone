@@ -95,7 +95,7 @@ const PATTERNS = {
     // A device's line in Settings: "This device · synced 5 min ago · Lodestone 1.17.9", each part in French.
     [/^(?:This device|synced |not seen since )/, m => m.input.split(" · ").map(x => x === "This device" ? "Cet appareil" : x.startsWith("synced ") ? `synchronisé ${AGO_FR(x.slice(7))}` : x.startsWith("not seen since ") ? `pas vu depuis le ${x.slice(15)}` : x).join(" · ")],
     [/^Something failed: (.+)$/s, m => `Un problème est survenu : ${m[1]}`],
-    [/^Ara or Rex, as the voice setting \((Ara|Rex)\)$/, m => `Ara ou Rex, selon le réglage de la voix (${m[1]})`],
+    [/^Eve or Helios, as the voice setting \((.+)\)$/, m => `Eve ou Helios, selon le réglage de la voix (${m[1]})`],
     [/^Your own voice: (.+)$/, m => `Votre propre voix : ${m[1]}`],
     [/^(\d+) voices, all multilingual\. A voice cloned at xAI is chosen by its ID\.$/, m => `${m[1]} voix, toutes multilingues. Une voix clonée chez xAI se choisit par son identifiant.`],
     [/^([1-6]) of 6$/, m => `${m[1]} sur 6`],
