@@ -520,8 +520,9 @@ export class OpenRouterEngine {
   }
   // v107 options: `model` runs this turn on another model (the hybrid's light turns);
   // `depth` "light" | "deep" sets how much an untested thinking model deliberates;
-  // `onThinking` receives the model's thinking as it arrives (Settings → Display).
-  async *once(messages, { maxTokens, temperature = 0.7, web = false, background = false, lighter = false, model = null, depth = "deep", onThinking = null } = {}) {
+  // `onThinking` receives the model's thinking as it arrives (Settings → Display);
+  // `quick`: a light turn of a conversation by voice, where a recommended model deliberates at low effort (December 8, 2026).
+  async *once(messages, { maxTokens, temperature = 0.7, web = false, background = false, lighter = false, model = null, depth = "deep", onThinking = null, quick = false } = {}) {
     if (!this.key) await this.load();
     const ctrl = new AbortController(); if (background) this.bgUsage = null; else { this.ctrl = ctrl; this.lastUsage = null; }   // a background call (learning, a summary) is not what Stop stops (1.13.1)
     const mid = model ? current(String(model).trim()) : this.model;
@@ -534,7 +535,7 @@ export class OpenRouterEngine {
     const r = profileFor(mid);
     if (r) {
       body.reasoning = r.reasoning === "none" ? { effort: "none", exclude: true }
-        : /^(low|medium|high)$/.test(r.reasoning) ? { effort: r.reasoning, exclude } : { exclude };
+        : /^(low|medium|high)$/.test(r.reasoning) ? { effort: quick ? "low" : r.reasoning, exclude } : { exclude };
       if (r.minTokens && (body.max_tokens || 0) < r.minTokens) body.max_tokens = r.minTokens;
     } else {
       if ((body.max_tokens || 0) < 16000) body.max_tokens = Math.min(16000, orMaxOut(mid) || 16000);

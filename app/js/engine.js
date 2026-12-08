@@ -185,9 +185,9 @@ export class ServerEngine {
     } catch { return "deep"; }
     finally { clearTimeout(timer); }
   }
-  async *once(messages, { maxTokens, temperature = 0.7, background = false, depth = null, model = null, onThinking = null, lighter = false } = {}) {
+  async *once(messages, { maxTokens, temperature = 0.7, background = false, depth = null, model = null, onThinking = null, lighter = false, quick = false } = {}) {
     const ctrl = new AbortController(); if (background) this.bgUsage = null; else { this.ctrl = ctrl; this.lastUsage = null; }   // a background call (learning, a summary) is not what Stop stops (1.13.1)
-    const extra = this.rented?.() ? { lodestone: { depth: depth || "deep", model: model || null, thinking: !!onThinking, background, lighter } } : {};
+    const extra = this.rented?.() ? { lodestone: { depth: depth || "deep", model: model || null, thinking: !!onThinking, background, lighter, quick: !!quick } } : {};
     // include_usage: the server reports the turn's tokens in a last chunk
     // (llama.cpp, Ollama, LM Studio, vLLM; one that does not know it ignores it).
     // Lodestone Desktop passes it on to a rented model, with OpenRouter's cost.

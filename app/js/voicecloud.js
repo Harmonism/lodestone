@@ -219,6 +219,10 @@ export async function synthesize(route, text, { family = "grok", gender = "femal
 // Where a sentence ends in text still arriving.
 const END = /[.!?…؟。]["'”’»)\]]*\s+|\n+/g;
 function lastEnd(s) { let at = 0, m; END.lastIndex = 0; while ((m = END.exec(s))) at = m.index + m[0].length; return at; }
+// The first pause inside a first sentence still being written (a comma, a colon, a dash), far enough
+// in to be a phrase: the voice begins there instead of waiting for the sentence's end (December 8, 2026).
+const PAUSE = /[,;:]\s|\s[—–]\s/g;
+function firstPause(s) { PAUSE.lastIndex = 0; let m; while ((m = PAUSE.exec(s))) { if (m.index >= 24 && m.index <= 180) return m.index + m[0].length; if (m.index > 180) break; } return 0; }
 const MAX = 1100;   // the account endpoint takes 1,200 characters a request
 function chunks(s, first) {
   const out = []; let rest = s.trim();
@@ -255,7 +259,8 @@ export class CloudSpeaker {
   feed(text, final = false) {
     if (!this.active) return;
     const rest = String(text || "").slice(this.said);
-    const cut = final ? rest.length : lastEnd(rest);
+    let cut = final ? rest.length : lastEnd(rest);
+    if (!cut && this.first) cut = firstPause(rest);
     if (cut > 0) {
       this.said += cut;
       for (const c of chunks(speakable(rest.slice(0, cut)), this.first)) { this.queue.push({ text: c, audio: null }); this.first = false; }
@@ -281,6 +286,8 @@ export class CloudSpeaker {
     if (gen !== this.gen || !this.active) return;
     this.queue.shift();
     this.fetchAhead();
+    // A sound of listening still being said (backchannel.js) finishes first: the two never overlap.
+    if (blob && this.gate) { await this.gate(); if (gen !== this.gen || !this.active) return; }
     if (blob) {
       const url = URL.createObjectURL(blob);
       try {

@@ -1,0 +1,8 @@
+Smart Turn v3.2, end-of-turn detection for voice conversations (Pipecat, Daily), BSD-2-Clause (LICENSE beside this file).
+onnx/model.onnx is smart-turn-v3.2-int8.onnx from https://huggingface.co/soniqo/Smart-Turn-v3.2-ONNX at revision
+b48fdbe20772bcec1fef02f4a1a355236ef6359e: the upstream pipecat-ai/smart-turn-v3 model (revision f766f81d3cfdf7737ac64aad813d91bbfd56bf93,
+smart-turn-v3.2-gpu.onnx) re-exported with the Whisper log-mel front-end and the waveform normalisation inside the graph,
+int8 weights for the encoder and head. Input "audio" float32 [1, 128000] (16 kHz, last 8 s, zeros in front); output
+"probability" [1, 1], finished above 0.5. sha256 00cd131551e8d1e9011f31345edb632a26116dd83e159782c4ddff610718ea31,
+11,123,370 bytes. Checked December 8, 2026 on 300 clips drawn from pipecat-ai/smart-turn-data-v3.2-test (23 languages):
+93.7% accurate (the publisher reports 93.0% on 1,000), median 22 ms on a CPU. Read by app/js/turn-worker.js only.
