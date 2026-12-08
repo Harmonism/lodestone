@@ -507,6 +507,7 @@ export async function testOpenRouter(key, model) {
   return out.trim();
 }
 
+const REFLEX_LOW = new Set();   // models that refused reasoning "none" for reflex()
 export class OpenRouterEngine {
   /** `key` is given only for the setup test; otherwise it is read from the encrypted store. */
   constructor(tier, { model, host = null } = {}, key = null) {
@@ -592,6 +593,27 @@ export class OpenRouterEngine {
       const j = await res.json();
       return /\bSIMPLE\b/i.test(String(j.choices?.[0]?.message?.content || "")) ? "light" : "deep";
     } catch { return "deep"; }
+    finally { clearTimeout(timer); }
+  }
+  // December 8, 2026: a short reply with no deliberation, for the reaction by voice (backchannel.js):
+  // `messages` as given, 40 tokens, reasoning off where the model allows it (else low, remembered), within
+  // `ms`; the text, or null.
+  async reflex(messages, { model = null, ms = 1500 } = {}) {
+    if (!this.key) await this.load();
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const mid = current(String(model || this.model).trim());
+      const H = HOSTS[this.host];
+      const body = { model: mid, messages, max_tokens: 40, temperature: 0.6, provider: { ...H.privacy, ...(H.order ? { order: H.order } : {}) } };
+      // Whether it thinks: OpenRouter's list, else the tested models' own setting ("" = reasoning it cannot turn off), else Claude's name.
+      const prof = profileFor(mid), mandatory = prof && prof.reasoning === "";
+      if (orThinks(mid) ?? (!!prof?.reasoning || mandatory || /^anthropic\//.test(mid))) body.reasoning = { effort: mandatory || REFLEX_LOW.has(mid) ? "low" : "none", exclude: true };
+      const res = await fetch(H.base + "/chat/completions", { method: "POST", headers: orHeaders(this.key), body: JSON.stringify(body), signal: ctrl.signal });
+      if (res.status === 400 && body.reasoning?.effort === "none") { REFLEX_LOW.add(mid); return null; }   // reasoning it cannot turn off: low from the next turn
+      if (!res.ok) return null;
+      const j = await res.json();
+      return String(j.choices?.[0]?.message?.content || "").trim() || null;
+    } catch { return null; }
     finally { clearTimeout(timer); }
   }
   interrupt() { try { this.ctrl?.abort(); } catch {} }

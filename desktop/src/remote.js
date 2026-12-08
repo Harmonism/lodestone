@@ -285,6 +285,7 @@ async function chat(fetchFn, conf, key, o, signal) {
     const model = amModel(c.model);
     const body = { ...rest, model, stream: true, provider: { zdr: true, order: ["hopper", "heabsy"] } };
     if (lo.classify) { body.max_tokens = 16; body.temperature = 0; }
+    else if (lo.reflex) { body.max_tokens = 40; body.temperature = 0.6; }   // the reaction by voice (December 8, 2026)
     else {
       const r = amProfile(model), exclude = !lo.thinking;
       if (r) {
@@ -304,8 +305,8 @@ async function chat(fetchFn, conf, key, o, signal) {
   const meta = isOR ? (await orMeta(fetchFn)).get(model) || {} : {};
   const exclude = !lo.thinking;
   if (isOR) body.messages = cacheBreak(model, body.messages);
-  if (isOR && lo.classify) {   // the hybrid's one-word classifier
-    body.max_tokens = 16; body.temperature = 0;
+  if (isOR && (lo.classify || lo.reflex)) {   // the hybrid's one-word classifier; the reaction by voice (December 8, 2026)
+    body.max_tokens = lo.reflex ? 40 : 16; body.temperature = lo.reflex ? 0.6 : 0;
     if (meta.thinks) body.reasoning = { effort: "none", exclude: true };
     body.provider = { data_collection: "deny" };
     const res = await fetchFn(c.baseUrl + "/chat/completions", { method: "POST", headers: headersFor(c, key), body: JSON.stringify(body), signal });
