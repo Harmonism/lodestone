@@ -25,7 +25,7 @@ import { normUsage } from "./sse.js";
 import * as voice from "./voice.js";
 import { Backchannel, isPresenceCheck, isQuestion, reactionMessages, readReaction, openingCut } from "./backchannel.js";
 import { wavOf, isBackchannel, isEcho } from "./turn-core.js";
-import { LiveSession } from "./live.js";
+import { LiveSession, liveVoices, voiceSample } from "./live.js";
 import * as learning from "./learning.js";
 import * as lifebook from "./lifebook.js";
 import { asksAboutLodestone, selfBlock } from "./selfknow.js";
@@ -6531,9 +6531,54 @@ const MODE_HINT = {
 };
 const TALK_HINT = {
   cascade: "Lodestone hears the end of each turn, writes it out, answers with the model chosen in Settings → Model and reads the answer aloud: every safeguard runs before a word is spoken.",
-  live: "Grok Voice hears you and answers in voice, as fluidly as ChatGPT's voice mode. Your voice itself goes to xAI, under your xAI key (about $0.08 a minute; xAI keeps data for 30 days). Answers play at once; Lodestone's safeguards read your words as they come, and a turn they mark is cut short and answered in writing. Grok Voice has not been tested against the doctrine.",
+  live: "Grok Voice hears you and answers in voice, within a fraction of a second, hearing how you say it as well as what. Your voice itself goes to xAI, under your xAI key (about $0.08 a minute; xAI keeps data for 30 days). Answers play at once; Lodestone's safeguards read your words as they come, and a turn they mark is cut short and answered in writing. Tested against the doctrine (December 2026): it holds Harmonism's positions as closely as the recommended model.",
   needsKey: "It needs an xAI key: choose Natural voice, then paste it under A key for voice.",
 };
+// Live's voice (December 8, 2026): any of Grok Voice's voices, as xAI lists them for the key, or a voice of one's own
+// by its ID (a voice cloned at xAI); by default Ara, or Rex when the voice setting is male.
+const LIVE_SAMPLE = { en: "This is how Lodestone sounds in a live conversation.", fr: "Voici la voix de Lodestone dans une conversation en direct.", es: "Así suena Lodestone en una conversación en directo.", de: "So klingt Lodestone in einem Live-Gespräch.", pt: "É assim que o Lodestone soa numa conversa ao vivo.", ar: "هكذا يبدو صوت Lodestone في محادثة مباشرة." };
+const liveVoice = () => S.settings.liveVoice || (voiceSettings().gender === "male" ? "rex" : "ara");
+let liveVoiceList = null, liveVoiceAudio = null;
+async function renderLiveVoice(show) {
+  const row = $("#setLiveVoiceRow"), sel = $("#setLiveVoice"), own = $("#setLiveVoiceOwnRow"), hint = $("#setLiveVoiceHint");
+  if (!row || !sel) return;
+  row.hidden = hint.hidden = !show;
+  if (!show) { own.hidden = true; return; }
+  const key = await secrets.get("voice-xai").catch(() => null);
+  if (key && !liveVoiceList) {
+    hint.textContent = "Fetching Grok Voice's voices…";
+    try { liveVoiceList = await liveVoices(key); } catch (e) { liveVoiceList = []; logDiag("live", `voices: ${e.message || e}`); }
+  }
+  const list = liveVoiceList?.length ? liveVoiceList : [{ voice_id: "ara", name: "Ara" }, { voice_id: "rex", name: "Rex" }];
+  const cur = S.settings.liveVoice || "";
+  const known = !cur || list.some(v => v.voice_id === cur);
+  sel.replaceChildren(
+    el("option", { value: "" }, `Ara or Rex, as the voice setting (${voiceSettings().gender === "male" ? "Rex" : "Ara"})`),
+    ...list.map(v => el("option", { value: v.voice_id }, v.name + (v.language ? ` · ${v.language}` : ""))),
+    el("option", { value: "__own" }, known ? "A voice of your own (its ID)…" : `Your own voice: ${cur}`));
+  sel.value = known ? cur : "__own";
+  own.hidden = known;
+  if (!known) $("#setLiveVoiceOwn").value = cur;
+  hint.textContent = liveVoiceList?.length ? `${liveVoiceList.length} voices, all multilingual. A voice cloned at xAI is chosen by its ID.` : "Grok Voice's list could not be fetched: Ara and Rex are offered, and a voice of your own by its ID.";
+}
+async function setLiveVoice(id) {
+  if (id) S.settings.liveVoice = id; else delete S.settings.liveVoice;
+  await store.kv.set("settings", S.settings);
+  if (T.on && T.live) toast("The new voice is heard from the next live conversation.", 4000);
+}
+async function hearLiveVoice() {
+  const key = await secrets.get("voice-xai").catch(() => null);
+  if (!key) { toast("Live needs an xAI key: Settings → Spoken replies → Natural voice → A key for voice.", 6000); return; }
+  const lang = String(S.lastLang || dictCode() || "en").slice(0, 2), btn = $("#setLiveVoiceHear");
+  btn.disabled = true;
+  try {
+    const blob = await voiceSample(key, liveVoice(), LIVE_SAMPLE[lang] || LIVE_SAMPLE.en, LIVE_SAMPLE[lang] ? lang : "en");
+    try { liveVoiceAudio?.pause(); } catch {}
+    liveVoiceAudio = new Audio(URL.createObjectURL(blob)); await liveVoiceAudio.play();
+  } catch (e) { toast(`Not heard: ${e.message || e}`, 5000); }
+  finally { btn.disabled = false; }
+}
+
 async function saveVoice(patch) {
   S.settings.voice = { ...voiceSettings(), ...patch };
   await store.kv.set("settings", S.settings);
@@ -6579,6 +6624,7 @@ async function renderVoiceSettings() {
     const live = S.settings.talkLive === true;
     [...$("#setTalkEngine").children].forEach(b => b.setAttribute("aria-pressed", String((b.dataset.v === "live") === live)));
     $("#setTalkEngineHint").textContent = !live ? TALK_HINT.cascade : c.own?.xai ? TALK_HINT.live : `${TALK_HINT.live} ${TALK_HINT.needsKey}`;
+    renderLiveVoice(live && !!c.own?.xai);
   }
   const deviceOnly = !!plan;
   for (const id of ["setVoiceNameRow", "setVoiceLangNote", "setVoiceDeviceHint"]) { const e = $("#" + id); if (e) e.hidden = deviceOnly; }
@@ -8175,7 +8221,7 @@ async function liveStart() {
       if (!S.thread) { S.thread = await store.threads.create("Conversation by voice"); S.convCount = (S.convCount || 0) + 1; }
       const sess = new LiveSession(ev => liveEvent(sess, ev));
       T.live = sess;
-      await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(), voice: voiceSettings().gender === "male" ? "rex" : "ara",
+      await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(), voice: liveVoice(),
         lang: dictCode(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
     } catch (e) { const on = T.on; talkEnd(); if (on) toast(`Live could not start: ${e.message || e}`, 8000); return; }
   } finally { T.starting = false; }
@@ -8575,6 +8621,19 @@ function bindChrome() {
   for (const menu of document.querySelectorAll(".composer .model-menu")) new MutationObserver(() => { if (!menu.hidden) fitMenu(menu); }).observe(menu, { attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("click", e => { if (!e.target.closest("#voiceWrap")) { $("#voiceMenu").hidden = true; $("#voiceChip").setAttribute("aria-expanded", "false"); } });
   $("#setVoiceMode").onclick = e => { const k = e.target.closest("button")?.dataset.v; if (k && !e.target.closest("button").disabled) saveVoice({ mode: k }); };
+  if ($("#setLiveVoice")) {
+    $("#setLiveVoice").onchange = async e => {
+      const v = e.target.value;
+      if (v === "__own") { $("#setLiveVoiceOwnRow").hidden = false; $("#setLiveVoiceOwn").focus(); return; }
+      $("#setLiveVoiceOwnRow").hidden = true; await setLiveVoice(v);
+    };
+    $("#setLiveVoiceHear").onclick = hearLiveVoice;
+    $("#setLiveVoiceOwnSave").onclick = async () => {
+      const id = $("#setLiveVoiceOwn").value.trim();
+      if (!/^[A-Za-z0-9_-]{2,64}$/.test(id)) { toast("A voice ID is letters and digits, as xAI gives it.", 4000); return; }
+      await setLiveVoice(id); renderLiveVoice(true);
+    };
+  }
   if ($("#setTalkEngine")) $("#setTalkEngine").onclick = async e => { const v = e.target.closest("button")?.dataset.v; if (!v) return; if (T.on) talkEnd(); S.settings.talkLive = v === "live"; await store.kv.set("settings", S.settings); renderVoiceSettings(); };
   $("#setVoiceGender").onclick = e => { const k = e.target.closest("button")?.dataset.v; if (k) saveVoice({ gender: k }); };
   $("#setVoiceRate").onchange = e => saveVoice({ rate: Number(e.target.value) || 1 });

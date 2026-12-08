@@ -2,7 +2,7 @@
 //
 // Lodestone's own conversation by voice is a cascade: it hears the end of a turn, writes the
 // words out, asks the model, and reads the answer aloud. A speech-to-speech model hears the
-// voice and answers in voice, as ChatGPT's voice mode does, so it answers within a fraction of
+// voice and answers in voice, so it answers within a fraction of
 // a second and hears how something was said. This is that path, opt-in (Settings → Spoken
 // replies → Conversation by voice → Live), on xAI's Grok Voice under the practitioner's own
 // xAI key: wss://api.x.ai/v1/realtime, a clone of OpenAI's Realtime protocol, authenticated in
@@ -52,6 +52,30 @@ function heardPart(text, share) {
 }
 
 const joinSaid = (a, b) => [a, b].filter(Boolean).join(" ");
+
+/** Grok Voice's voices, as xAI lists them for this key: [{ voice_id, name, language }]. */
+export async function liveVoices(key, { fetchImpl = fetch } = {}) {
+  let res;
+  try { res = await fetchImpl(API + "/tts/voices", { headers: { Authorization: `Bearer ${key}` } }); }
+  catch { throw new Error("xAI could not be reached. Check the connection."); }
+  if (res.status === 401 || res.status === 403) throw new Error("xAI refused the key. Check that it is complete and still active.");
+  if (!res.ok) throw new Error(`xAI answered ${res.status}.`);
+  const j = await res.json().catch(() => ({}));
+  return (Array.isArray(j.voices) ? j.voices : []).filter(v => v?.voice_id).map(v => ({ voice_id: String(v.voice_id), name: String(v.name || v.voice_id), language: v.language || null }));
+}
+
+/** A short line in one voice, to hear it before choosing it (MP3). */
+export async function voiceSample(key, voiceId, text, lang = "en", { fetchImpl = fetch } = {}) {
+  const res = await fetchImpl(API + "/tts", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ text, voice_id: voiceId, language: lang || "auto", output_format: { codec: "mp3", sample_rate: 24000, bit_rate: 64000 } }) });
+  if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "xAI refused the key." : `xAI answered ${res.status}.`);
+  // The audio itself, or JSON carrying it in base64.
+  if (/json/i.test(res.headers?.get?.("content-type") || "")) {
+    const j = await res.json(); if (!j.audio) throw new Error("xAI gave no audio.");
+    return new Blob([Uint8Array.from(atob(j.audio), c => c.charCodeAt(0))], { type: j.content_type || "audio/mpeg" });
+  }
+  return res.blob();
+}
 
 const b64 = buf => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
