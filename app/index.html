@@ -477,6 +477,9 @@
           <p class="hint"><b>Conversation by voice</b></p>
           <div class="seg" id="setTalkEngine"><button type="button" data-v="cascade">Lodestone's pipeline</button><button type="button" data-v="live">Live (Grok)</button></div>
           <p class="hint" id="setTalkEngineHint"></p>
+          <div class="row" id="setLiveVoiceRow" hidden><label for="setLiveVoice">Live voice</label> <select id="setLiveVoice"></select> <button type="button" class="btn ghost small" id="setLiveVoiceHear">Hear it</button></div>
+          <div class="row" id="setLiveVoiceOwnRow" hidden><input type="text" id="setLiveVoiceOwn" placeholder="Voice ID" autocomplete="off" spellcheck="false" maxlength="64"> <button type="button" class="btn ghost small" id="setLiveVoiceOwnSave">Use it</button></div>
+          <p class="hint" id="setLiveVoiceHint" hidden></p>
           <div class="seg" id="setVoiceSource"><button type="button" data-v="provider">Natural voice</button><button type="button" data-v="device">This device's voices</button></div>
           <p class="hint" id="setVoiceSourceHint"></p>
           <div id="setVoiceCloud" hidden>
