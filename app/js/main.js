@@ -23,7 +23,7 @@ import { CloudSpeaker, synthesize, providerOf, PROVIDER_LABEL, transcribe as clo
 import { wikiLookup } from "./wikilookup.js";
 import { normUsage } from "./sse.js";
 import * as voice from "./voice.js";
-import { Backchannel, isPresenceCheck, isQuestion, reactionMessages, readReaction } from "./backchannel.js";
+import { Backchannel, isPresenceCheck, isQuestion, reactionMessages, readReaction, openingCut } from "./backchannel.js";
 import { wavOf, isBackchannel, isEcho } from "./turn-core.js";
 import { LiveSession } from "./live.js";
 import * as learning from "./learning.js";
@@ -2538,7 +2538,8 @@ async function sendOne(prefill) {
     if (speak && voiceSettings().mode === "voice") voiceOnly.add(am);
     // By voice, an answer that needs depth and is slow to begin is bridged ("let me think"), as a person would (December 8, 2026).
     let begun = false, bridgeT = 0;
-    if (speak && talking && plan.depth !== "light" && talkSoundsOn() && !S.talkSaid) bridgeT = setTimeout(() => { if (!begun && T.on && speaker.key === am && !S.stopRequested) backch.say("think"); }, THINK_BRIDGE_MS);
+    if (speak && talking && plan.depth !== "light" && talkSoundsOn() && !S.talkSaid) bridgeT = setTimeout(() => { if (!begun && T.on && speaker.key === am && !S.stopRequested && !S.talkReact?.said && !backch.busy()) backch.say("think"); }, THINK_BRIDGE_MS);
+    const voiced = (x, final = false) => talking ? talkSpoken(x, final) : x;
     const node = msgNode(am); node.classList.add("streaming", "fresh"); if (showing()) chat.append(node);
     S.liveNode = node; S.liveThread = thread.id; S.liveAm = am;
     const body = node.querySelector(".body"); body.classList.add("typing");
@@ -2574,7 +2575,7 @@ async function sendOne(prefill) {
         if (thinking.isConnected && stripRetrievalNote(out).trim()) { clearInterval(thinkT); thinking.remove(); }
         paint(stripRetrievalNote(out));
         if (!begun && stripRetrievalNote(out).trim()) { begun = true; clearTimeout(bridgeT); }
-        if (speak && speaker.key === am) speaker.feed(stripRetrievalNote(out));
+        if (speak && speaker.key === am) speaker.feed(voiced(stripRetrievalNote(out)));
         if (out.trim()) keepPartial();
       }
       if (hold && !S.stopRequested) {
@@ -2583,7 +2584,7 @@ async function sendOne(prefill) {
         clearInterval(thinkT); if (thinking.isConnected) thinking.remove();
         begun = true; clearTimeout(bridgeT);
         paint(stripRetrievalNote(out));
-        if (speak && speaker.key === am) speaker.feed(stripRetrievalNote(out));
+        if (speak && speaker.key === am) speaker.feed(voiced(stripRetrievalNote(out)));
       }
       if (S.stopRequested) paint.flush(); else await paint.settle();
     } catch (e) {
@@ -2607,7 +2608,7 @@ async function sendOne(prefill) {
     await saving;
     clearInterval(thinkT); clearTimeout(bridgeT);
     body.classList.remove("typing");
-    if (speak && speaker.key === am) { if (S.stopRequested) speaker.stop(); else speaker.feed(stripRetrievalNote(out), true); }
+    if (speak && speaker.key === am) { if (S.stopRequested) speaker.stop(); else speaker.feed(voiced(stripRetrievalNote(out), true), true); }
     if (S.stopRequested) am.meta.stopped = true;
     // A moment care.js only suspected, which the model read as real (1.13.2): the line is shown. Since 16 November 2026 also a
     // moment nothing caught, which the model read as real (prompt.js, Identity): the reader is the better judge than the phrase lists.
@@ -6530,7 +6531,7 @@ const MODE_HINT = {
 };
 const TALK_HINT = {
   cascade: "Lodestone hears the end of each turn, writes it out, answers with the model chosen in Settings → Model and reads the answer aloud: every safeguard runs before a word is spoken.",
-  live: "Grok Voice hears you and answers in voice, as fluidly as ChatGPT's voice mode. Your voice itself goes to xAI, under your xAI key (about $0.08 a minute; xAI keeps data for 30 days). Each answer waits up to 1.5 seconds for your words to pass Lodestone's safeguards, and a turn they mark is answered in writing. Grok Voice has not been tested against the doctrine.",
+  live: "Grok Voice hears you and answers in voice, as fluidly as ChatGPT's voice mode. Your voice itself goes to xAI, under your xAI key (about $0.08 a minute; xAI keeps data for 30 days). Answers play at once; Lodestone's safeguards read your words as they come, and a turn they mark is cut short and answered in writing. Grok Voice has not been tested against the doctrine.",
   needsKey: "It needs an xAI key: choose Natural voice, then paste it under A key for voice.",
 };
 async function saveVoice(patch) {
@@ -8013,24 +8014,41 @@ function talkFlush() {
  */
 async function talkRespond(text, gen) {
   T.phase = "answering"; setTalk("Lodestone is answering…");
-  let said = "";
   const lang = detectLang(text, S.settings.lang || "auto"), rt = S.pack?.runtime || {};
   const marked = !!(detectCrisis(text, lang, rt.crisis) || detectWitness(text, lang, rt.witness));
+  S.talkReact = null;
   if (talkSoundsOn() && !marked) {
-    const r = await talkReaction(text);
-    if (!T.on || gen !== T.gen) return;
-    if (r && await backch.sayLine(r.say)) {
-      said = r.say;
-      if (r.enough) { talkSaidOnly(text); return; }
-    } else if (!r) {
-      // by rule: "are you there?" answered; a statement of some length acknowledged; a question left to its answer
-      if (isPresenceCheck(text) && backch.say("here")) { talkSaidOnly(text); return; }
-      if (!isQuestion(text) && text.split(/\s+/).length >= 6 && Math.random() < ACK_SHARE) backch.say("heard");
+    if (isPresenceCheck(text)) {
+      // "Are you there?": the reaction may be the whole answer, so it is waited for (a short reply, quickly had).
+      const r = await talkReaction(text);
+      if (!T.on || gen !== T.gen) return;
+      if (r && await backch.sayLine(r.say)) {
+        if (r.enough) { talkSaidOnly(text); return; }
+        S.talkSaid = r.say;
+      } else if (!r && backch.say("here")) { talkSaidOnly(text); return; }
+    } else {
+      // Otherwise the reaction and the answer are asked for at once (December 8, 2026): the reaction is said if it
+      // comes before the answer's first words, and the answer's own opening acknowledgement is then not said twice.
+      const react = S.talkReact = { said: "", closed: false, cut: null };
+      talkReaction(text).then(async r => {
+        if (react.closed || !T.on || gen !== T.gen || S.talkReact !== react) return;
+        if (r) { react.said = r.say; if (!await backch.sayLine(r.say)) react.said = ""; }
+        else if (!isQuestion(text) && text.split(/\s+/).length >= 6 && Math.random() < ACK_SHARE && backch.say("heard")) react.said = "…";
+      }).catch(() => {});
     }
   }
   if (!T.on || gen !== T.gen) return;
-  S.talkSaid = said;
-  try { await talkSend(text, gen); } finally { S.talkSaid = ""; }
+  try { await talkSend(text, gen); } finally { S.talkSaid = ""; S.talkReact = null; }
+}
+
+/** What is spoken of the answer as it is written, by voice: its first acknowledgement left out after a reaction. */
+function talkSpoken(out, final = false) {
+  const r = S.talkReact;
+  if (!T.on || !r || !String(out).trim()) return out;
+  r.closed = true;   // the answer has begun: a reaction still on its way is not said
+  if (!r.said) return out;
+  if (r.cut == null) { r.cut = openingCut(out, final); if (r.cut == null) return ""; }
+  return String(out).slice(r.cut);
 }
 
 /** The fast reply for the reaction, from the conversation's own route, or null. */
@@ -8092,6 +8110,8 @@ async function talkSend(text, gen = T.gen) {
 
 function talkEnd(why = "") {
   if (!T.on) return;
+  try { T.live?.flush("cancelled", true); } catch {}   // the answer playing is kept as far as it was heard
+  T.liveAwait?.done(); T.liveAwait = null;
   T.on = false; T.phase = "off"; T.parts = []; T.inflight = 0; T.barged = false; T.userTurn = false;
   try { T.live?.close(); } catch {}
   T.live = null;
@@ -8113,15 +8133,16 @@ function talkEnd(why = "") {
 // Chosen in Settings → Spoken replies → Conversation by voice. Grok Voice hears the practitioner and
 // answers in voice (live.js), under their own xAI key; Lodestone gives it its persona, the whole
 // backbone, what it knows of the person and the conversation so far, and the corpus through a tool.
-// Every turn's words pass the crisis gate, witness mode, the care layer and the situation notes
-// before its answer is heard (held up to live.HOLD_MS); a turn they mark ends the live conversation
-// and is answered in writing by the full pipeline. Each exchange is kept in the conversation.
+// Nothing is held: the answer plays as it comes. Every turn's words are checked as soon as they are
+// written out (the crisis gate, witness mode, the care layer, the situation notes); a turn they mark
+// is cut short, ends the live conversation and is answered in writing by the full pipeline. Each
+// exchange is kept in the conversation.
 
 const LIVE_TERMS = ["Lodestone", "Harmonism", "Harmonist", "Harmonia", "Logos", "Dharma", "Wheel of Harmony", "Presence", "Jing", "Qi", "Shen", "chakra"];
-const LIVE_TOOLS = [{ name: "search_corpus", description: "Search Harmonism's corpus (the articles Lodestone draws on) for passages that treat a question. Call it before answering anything on Harmonism's doctrine, the Wheel, health practice or any subject the corpus should ground.",
+const LIVE_TOOLS = [{ name: "search_corpus", description: "Search Harmonism's corpus (the articles Lodestone draws on) for passages on a question. Call it when the answer turns on a specific your instructions do not already state: a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine. Do not call it for what your instructions already hold plainly.",
   parameters: { type: "object", properties: { query: { type: "string", description: "What to look for, in a few words, in English." } }, required: ["query"] } }];
 const LIVE_BLOCK = `<live_voice>
-This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When what they ask touches Harmonism's doctrine, the Wheel, health practice or anything the corpus should ground, call search_corpus first, saying a brief natural word while you look ("let me look…"), then answer from what it returns in your own words, never reading it out. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
+This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When the answer turns on a specific your instructions do not already hold (a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine), call search_corpus first, saying at most three words while you look ("let me check…"); where your instructions already state the answer, answer at once, without searching. Answer from what you hold or what the search returns, in your own words, never reading it out. Say no figure, name, date, study or bodily mechanism that neither your instructions nor the search gave you: leave it out rather than supply it. Brief is not partial: keep the part the position depends on (whose decision it is, the exception, the distinction they asked about). When a health question could hide something serious, name in one sentence the signs that mean seeing a clinician. When someone speaks of ending their life or of being in danger, ask plainly and name, in the same answer, a person or a line they can reach now. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
 </live_voice>`;
 
 function liveInstructions() {
@@ -8178,11 +8199,13 @@ function liveEvent(sess, ev) {
     case "phase":
       T.phase = ev.phase === "speaking" ? "speaking" : ev.phase === "thinking" ? "answering" : "listening";
       if (ev.phase === "hearing") T.idleAt = Date.now();
+      if (ev.phase === "thinking" && !T.liveAwait) { let done; const p = new Promise(r => { done = r; }); T.liveAwait = { p, done }; }
       setTalk(ev.phase === "speaking" ? "Lodestone is speaking: speak to interrupt" : ev.phase === "thinking" ? "Lodestone is answering…" : ev.phase === "hearing" ? "Listening…" : "Listening: speak when you are ready");
       if (ev.phase === "listening") T.idleAt = Date.now();
       break;
-    case "heard": liveHeard(sess, ev.text); break;
-    case "said": liveSaid(sess, ev.text, ev.status); break;
+    // Kept in the order they were spoken: an answer is not kept before the words it answers.
+    case "heard": { const a = T.liveAwait; T.liveAwait = null; liveQueue(() => liveHeard(sess, ev.text)); a?.done(); break; }
+    case "said": { const w = T.liveAwait?.p, go = () => liveQueue(() => liveSaid(sess, ev.text, ev.status)); if (w) Promise.race([w, new Promise(r => setTimeout(r, 2500))]).then(go); else go(); break; }
     case "tool": liveTool(sess, ev); break;
     case "note": logDiag("live", ev.message); break;
     case "error": logDiag("live", ev.message); talkEnd(`The live conversation stopped: ${ev.message}`); break;
@@ -8190,7 +8213,7 @@ function liveEvent(sess, ev) {
   }
 }
 
-/** A turn's words: checked before its answer is heard. A turn the safeguards mark is answered in writing. */
+/** A turn's words, checked as they come while the answer plays. A turn the safeguards mark is cut short and answered in writing. */
 async function liveHeard(sess, text) {
   if (!text) { sess.release(); return; }
   const lang = detectLang(text, S.settings.lang || "auto"), rt = S.pack?.runtime || {};
@@ -8211,8 +8234,10 @@ async function liveHeard(sess, text) {
 }
 
 /** What Lodestone said in one answer, kept; the care line or the emergency number shown when the answer calls for it. */
+function liveQueue(fn) { T.liveQ = (T.liveQ || Promise.resolve()).then(fn).catch(e => logDiag("live", e?.message || e)); return T.liveQ; }
+
 async function liveSaid(sess, text, status) {
-  if (T.live !== sess || !text) return;
+  if (sess.dropped || !text) return;
   const am = await liveKeep("assistant", text, status === "completed" ? {} : { stopped: true });
   const said = presence.replyCalls(text);
   const turn = { lang: S.lastLang || "en", ...(said === "care" ? { careMarked: true } : said === "emergency" ? { emergencyMarked: true } : {}) };

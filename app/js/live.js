@@ -11,12 +11,14 @@
 //
 // What it changes, said plainly to the practitioner where it is chosen (main.js):
 //   the voice itself goes to xAI, not only the text of the answer;
-//   the model answers before Lodestone has read the words. So its first audio is held until the
-//   turn's transcript has passed the crisis gate, the care layer, witness mode and the situation
-//   notes (main.js liveHeard), at most HOLD_MS; a turn they mark is cancelled before it is
-//   heard and answered in writing by the full pipeline. A transcript later than HOLD_MS is
-//   checked when it comes, and a marked turn is then cut short.
-//   Grok Voice is not among the models tested against the doctrine.
+//   the model answers before Lodestone has read the words, and its answer plays at once: nothing
+//   is held (Tahir, December 8, 2026: fluidity first). The turn's transcript is checked as soon as
+//   it comes, against the crisis gate, the care layer, witness mode and the situation notes
+//   (main.js liveHeard); a turn they mark is cut short where it is and answered in writing by the
+//   full pipeline, with the crisis line.
+//   Grok Voice was run through the fidelity suite on December 8, 2026 as Live opens it: 0.74 without the
+//   corpus tool (positions 0.89, as DeepSeek V4.1 Flash), 0.81 with it; its misses were short answers
+//   dropping a qualifier and invented medical detail, which LIVE_BLOCK now addresses (main.js).
 //
 // Sound in: the microphone at 16 kHz through turn-worklet.js, sent as raw PCM16 frames.
 // Sound out: PCM16 at 24 kHz, scheduled back to back on one AudioContext. Speaking over the
@@ -26,7 +28,6 @@
 export const LIVE_MODEL = "grok-voice-latest";
 const API = "https://api.x.ai/v1";
 const WSS = "wss://api.x.ai/v1/realtime";
-export const HOLD_MS = 1500;
 const OUT_RATE = 24000, IN_RATE = 16000;
 
 /** A client secret for the browser's socket, minted with the practitioner's key (five minutes to connect). */
@@ -41,6 +42,16 @@ export async function clientSecret(key, { seconds = 300, fetchImpl = fetch } = {
   if (!v) throw new Error("xAI gave no session token.");
   return v;
 }
+
+/** The words of a transcript as far as its voice was heard (a share of its length), marked as cut. */
+function heardPart(text, share) {
+  if (!(share < 0.98)) return text;
+  const words = text.split(/\s+/).filter(Boolean);
+  const n = Math.max(0, Math.round(words.length * Math.max(0, share)));
+  return n ? words.slice(0, n).join(" ").replace(/[,;:.!?…]*$/, "") + "…" : "";
+}
+
+const joinSaid = (a, b) => [a, b].filter(Boolean).join(" ");
 
 const b64 = buf => { let s = ""; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
@@ -71,6 +82,9 @@ export class LiveSession {
     this.onEvent = onEvent; this.ws = null; this.ctx = null; this.node = null; this.sink = null;
     this.sources = []; this.nextAt = 0; this.held = []; this.gate = "open"; this.holdT = null;
     this.item = null; this.itemStart = 0; this.inResponse = false; this.said = ""; this.closed = false;
+    // One answer can span several responses: a word while it looks, the search, then the answer. It is kept whole.
+    this.turnSaid = ""; this.calls = 0; this.createAfter = false; this.respAudio = 0; this.heard = null; this.pending = null; this.dropped = false;
+    this.turn = 0; this.callTurn = new Map();
   }
 
   /**
@@ -140,37 +154,52 @@ export class LiveSession {
       case "input_audio_buffer.speech_started":
         // They speak: whatever Lodestone was saying stops now, and its memory keeps only what was heard.
         this.interrupt();
-        this.gate = "held";   // the next answer waits for this turn's words to be checked
+        // A new turn: a search still running for the last one goes back without an answer after it.
+        this.turn++; this.turnSaid = ""; this.createAfter = false;
+        this.gate = "open";
         this.onEvent({ type: "phase", phase: "hearing" });
         break;
       case "input_audio_buffer.speech_stopped":
         this.onEvent({ type: "phase", phase: "thinking" });
-        clearTimeout(this.holdT);
-        this.holdT = setTimeout(() => { if (this.gate === "held") this.release(); }, HOLD_MS);
         break;
       case "conversation.item.input_audio_transcription.completed":
         this.onEvent({ type: "heard", text: String(ev.transcript || "").trim(), itemId: ev.item_id });
         break;
-      case "response.created": this.inResponse = true; this.said = ""; break;
+      case "response.created": this.inResponse = true; this.said = ""; this.calls = 0; this.respAudio = 0; this.heard = null; break;
       case "response.output_item.added": if (ev.item?.type === "message" || ev.item?.role === "assistant") { this.item = ev.item?.id || ev.item_id || null; this.itemStart = 0; } break;
       case "response.output_audio.delta": case "response.audio.delta": if (ev.delta) this.audio(fromPcm16(unb64(ev.delta))); break;
       case "response.output_audio_transcript.delta": this.said += ev.delta || ""; break;
       case "response.function_call_arguments.done": {
         let args = {}; try { args = JSON.parse(ev.arguments || "{}"); } catch {}
+        this.calls++; this.callTurn.set(ev.call_id, this.turn);
         this.onEvent({ type: "tool", name: ev.name, args, callId: ev.call_id });
         break;
       }
       case "response.done": {
         this.inResponse = false;
         const st = ev.response?.status || "completed";
-        if (this.said.trim()) this.onEvent({ type: "said", text: this.said.trim(), status: st });
-        this.said = "";
+        // What was cut off is kept as far as it was heard, not as far as it was written.
+        let said = this.said.trim();
+        if (this.heard != null && this.respAudio > 0) said = heardPart(said, this.heard / this.respAudio);
+        this.said = ""; this.heard = null;
+        if (this.calls && st === "completed") {
+          // A tool was called: the answer goes on in the next response, once its result is in.
+          this.turnSaid = joinSaid(this.turnSaid, said);
+          if (this.createAfter) { this.createAfter = false; this.send({ type: "response.create" }); }
+          break;
+        }
+        this.createAfter = false;
+        const prefix = this.turnSaid; this.turnSaid = "";
+        // Written faster than it is spoken: kept once it has been heard, or as far as it was heard if cut off.
+        if (this.sources.length && st === "completed") { this.pending = { prefix, said, total: this.respAudio, start: this.itemStart }; break; }
+        this.emitSaid(joinSaid(prefix, said), st);
+        if (!this.sources.length) this.onEvent({ type: "phase", phase: "listening" });
         break;
       }
     }
   }
 
-  /** Assistant audio: scheduled back to back, or kept while the turn is being checked. */
+  /** Assistant audio: scheduled back to back as it comes (nothing is held; a marked turn is dropped). */
   audio(f32) {
     if (!f32.length || this.closed) return;
     if (this.gate === "dropping") return;
@@ -181,10 +210,17 @@ export class LiveSession {
     const c = this.ctx, buf = c.createBuffer(1, f32.length, OUT_RATE);
     buf.copyToChannel(f32, 0);
     const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
-    const at = Math.max(c.currentTime + 0.03, this.nextAt);
+    // A little cushion where the voice starts, or starts again after the network fell behind, so it does not stutter.
+    const fresh = this.nextAt <= c.currentTime;
+    const at = fresh ? c.currentTime + (this.sources.length || this.itemStart ? 0.06 : 0.09) : this.nextAt;
     if (!this.itemStart) this.itemStart = at;
-    src.start(at); this.nextAt = at + buf.duration;
-    this.sources.push(src); src.onended = () => { this.sources = this.sources.filter(s => s !== src); if (!this.sources.length && !this.inResponse) this.onEvent({ type: "phase", phase: "listening" }); };
+    src.start(at); this.nextAt = at + buf.duration; this.respAudio += buf.duration;
+    this.sources.push(src); src.onended = () => {
+      this.sources = this.sources.filter(s => s !== src);
+      if (this.sources.length || this.inResponse) return;
+      this.flush("completed");
+      this.onEvent({ type: "phase", phase: "listening" });
+    };
     this.onEvent({ type: "phase", phase: "speaking" });
   }
   /** The turn passed the checks: what was held plays, and what follows plays as it comes. */
@@ -192,18 +228,28 @@ export class LiveSession {
   /** The turn was marked: nothing of this answer is heard, and the answer is stopped. */
   drop() {
     clearTimeout(this.holdT); this.gate = "dropping"; this.held = [];
+    this.dropped = true; this.pending = null; this.turnSaid = ""; this.said = "";
     this.stopAudio();
     if (this.inResponse) this.send({ type: "response.cancel" });
   }
   /** Ready for the next turn after a drop. */
   reopen() { this.gate = "open"; }
   stopAudio() { for (const s of this.sources) { try { s.onended = null; s.stop(); } catch {} } this.sources = []; this.nextAt = 0; }
+  emitSaid(text, status) { if (text) this.onEvent({ type: "said", text, status }); }
+  /** The answer written and playing, kept: whole, or (`cut`) as far as it was heard. */
+  flush(status = "completed", cut = false) {
+    const p = this.pending; if (!p) return; this.pending = null;
+    const said = cut && p.total > 0 && this.ctx ? heardPart(p.said, Math.max(0, this.ctx.currentTime - p.start) / p.total) : p.said;
+    this.emitSaid(joinSaid(p.prefix, said), status);
+  }
   /** Speaking over the answer: it stops, and the model's memory of it ends where it was heard. */
   interrupt() {
+    this.flush("cancelled", true);
     const playing = this.sources.length > 0;
     if (playing && this.item && this.itemStart) {
       const heardMs = Math.max(0, Math.round((this.ctx.currentTime - this.itemStart) * 1000));
       this.send({ type: "conversation.item.truncate", item_id: this.item, content_index: 0, audio_end_ms: heardMs });
+      this.heard = heardMs / 1000;
     }
     if (this.inResponse) this.send({ type: "response.cancel" });
     this.stopAudio(); this.held = []; this.itemStart = 0;
@@ -211,10 +257,15 @@ export class LiveSession {
   /** A tool's result, then the answer goes on. */
   toolResult(callId, output) {
     this.send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: typeof output === "string" ? output : JSON.stringify(output) } });
-    this.send({ type: "response.create" });
+    const stale = this.callTurn.has(callId) && this.callTurn.get(callId) !== this.turn; this.callTurn.delete(callId);
+    if (stale) return;   // they spoke since: what they said now is answered, not the old question
+    // A new response cannot start while the one that called the tool is still open: it starts when that one is done.
+    if (this.inResponse) this.createAfter = true; else this.send({ type: "response.create" });
   }
   close() {
-    if (this.closed) return; this.closed = true;
+    if (this.closed) return;
+    this.flush("cancelled", true);
+    this.closed = true;
     clearTimeout(this.holdT); this.stopAudio();
     try { this.port?.close(); } catch {}
     try { this.node?.disconnect(); } catch {}
@@ -222,4 +273,4 @@ export class LiveSession {
   }
 }
 
-export const _test = { toPcm16, fromPcm16, b64, unb64 };
+export const _test = { toPcm16, fromPcm16, b64, unb64, heardPart };

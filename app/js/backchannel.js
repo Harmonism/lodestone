@@ -180,9 +180,11 @@ export class Backchannel {
       let entry = this.cache.get(k);
       if (!entry?.url) {
         entry = { url: null }; this.cache.set(k, entry);
+        // Busy while it is voiced, so the answer behind it waits for it rather than playing under it.
+        this.playing = true;
         const got = this.synth(text).then(b => { if (b?.size) entry.url = URL.createObjectURL(b); return !!entry.url; }).catch(() => false);
         const ok = await Promise.race([got, new Promise(r => setTimeout(() => r(false), waitMs))]);
-        if (!ok || gen !== this.gen) { if (!entry.url) this.cache.delete(k); return false; }
+        if (!ok || gen !== this.gen) { if (!entry.url) this.cache.delete(k); done(); return false; }
       }
       this.playing = true; this.last = text;
       try {
@@ -215,4 +217,17 @@ export class Backchannel {
     if (!this.synth) { try { speechSynthesis.cancel(); } catch {} }
     const w = this.waiters; this.waiters = []; w.forEach(r => r());
   }
+}
+
+// An opening that only acknowledges ("Yes.", "Oh, that is hard.", "Je t'entends."), dropped from what is spoken when
+// a reaction was already said: the text on screen keeps it.
+const ACK_OPEN = /^\s*(?:yes|yeah|yep|yup|right|exactly|of course|sure|oh|ah|aw|mm+|hmm+|i hear you|i see|i know|okay|ok|absolutely|indeed|totally|got it|that'?s (?:hard|tough|wonderful|great)|oui|ouais|d'accord|exactement|bien s[uû]r|je t'entends|je vois|je comprends|tout à fait|s[ií]|claro|vale|exacto|te escucho|ya|entiendo|نعم|أجل|طبعا|فاهم)(?=[\s,.!?…]|$)/i;
+
+/** Where the spoken answer starts after a reaction: past an opening that only acknowledges, or 0; null while undecided. */
+export function openingCut(out, final = false) {
+  out = String(out || "");
+  const m = out.match(/^\s*[^.!?…]{0,80}?[.!?…]+(?:\s+|$)/);
+  if (!m) return !final && out.length < 90 ? null : 0;
+  if (!final && m[0].length === out.length && !/\s$/.test(m[0])) return null;   // the sentence may go on ("Yes… and")
+  return m[0].trim().split(/\s+/).length <= 6 && ACK_OPEN.test(m[0]) ? m[0].length : 0;
 }
