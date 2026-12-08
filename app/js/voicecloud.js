@@ -238,12 +238,26 @@ function chunks(s, first) {
 /**
  * Speaks a reply through the provider as it is written, in the same shape as
  * voice.js's Speaker: start(), feed(text, final), stop(), active, key. Pieces are
- * fetched one ahead and played in turn on one audio element, unlocked by
- * prime() during the practitioner's tap (phones play no sound a page starts on its own).
+ * fetched up to three ahead and scheduled back to back on an AudioContext unlocked
+ * by prime() during the practitioner's tap (phones play no sound a page starts on its own).
  */
 export class CloudSpeaker {
-  constructor(onState = () => {}, onError = () => {}) { this.onState = onState; this.onError = onError; this.active = false; this.key = null; this.audio = null; }
+  // December 8, 2026: the pieces are played back to back without a gap. Each MP3 is decoded
+  // and scheduled on one AudioContext at the exact moment the last one ends, the way streamed
+  // speech is played in voice apps; an <audio> element per piece, reloaded each time, left a
+  // silence between pieces and a hole wherever the next was late. Pieces are also gathered:
+  // past the first, a sentence waits to go with the next ones while more than 2.5 s of voice
+  // is still to play, so fewer, longer requests are read with one breath. Where no
+  // AudioContext can be made, the pieces play one by one on an <audio> element, as before.
+  constructor(onState = () => {}, onError = () => {}) { this.onState = onState; this.onError = onError; this.active = false; this.key = null; this.audio = null; this.ctx = null; }
   prime() {
+    // Within the tap: a phone lets a page sound only once something was started by a gesture.
+    try {
+      const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (AC && !this.ctx) this.ctx = new AC();
+      if (this.ctx?.state === "suspended" && !this.paused) this.ctx.resume().catch(() => {});
+      if (this.ctx) { const b = this.ctx.createBuffer(1, 1, 22050), s = this.ctx.createBufferSource(); s.buffer = b; s.connect(this.ctx.destination); s.start(0); }
+    } catch { this.ctx = null; }
     try {
       if (!this.audio) this.audio = new Audio();
       this.audio.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
@@ -252,73 +266,130 @@ export class CloudSpeaker {
   }
   start({ provider, ctx, family = "grok", gender = "female", lang = "en", rate = 1, key = null } = {}) {
     this.stop();
-    Object.assign(this, { provider, ctx, family, gender, lang, rate, key, said: 0, queue: [], done: false, playing: false, paused: false, active: true, gen: (this.gen || 0) + 1, first: true });
+    Object.assign(this, { provider, ctx: this.ctx, synthCtx: ctx, family, gender, lang, rate, key, said: 0, queue: [], done: false, playing: false, paused: false, active: true, gen: (this.gen || 0) + 1, first: true, sources: [], nextAt: 0, pumping: false });
     if (!this.audio) this.audio = new Audio();
+    if (this.ctx?.state === "suspended") this.ctx.resume().catch(() => {});
     this.onState(true, key);
   }
+  /** Seconds of voice already scheduled and not yet heard. */
+  ahead() { return this.ctx && this.nextAt ? Math.max(0, this.nextAt - this.ctx.currentTime) : 0; }
   feed(text, final = false) {
     if (!this.active) return;
+    this.lastText = text; clearTimeout(this.holdT);
     const rest = String(text || "").slice(this.said);
     let cut = final ? rest.length : lastEnd(rest);
     if (!cut && this.first) cut = firstPause(rest);
+    // Past the first piece, gather: while plenty is still to be heard, wait for more sentences (up to ~600
+    // characters), and send what waits when the voice still to be heard falls to 2.5 s, text or no text.
+    const lead = this.ahead() + this.pendingSeconds();
+    if (cut > 0 && !final && !this.first && this.ctx && rest.slice(0, cut).length < 600 && lead > 2.5) {
+      const gen = this.gen;
+      this.holdT = setTimeout(() => { if (gen === this.gen && this.active && !this.done) this.feed(this.lastText); }, Math.max(100, (lead - 2.4) * 1000));
+      cut = 0;
+    }
     if (cut > 0) {
       this.said += cut;
       for (const c of chunks(speakable(rest.slice(0, cut)), this.first)) { this.queue.push({ text: c, audio: null }); this.first = false; }
-      this.fetchAhead(); this.play();
+      this.fetchAhead(); this.pump();
     }
-    if (final) { this.done = true; if (!this.queue.length && !this.playing) this.finish(); }
+    if (final) { this.done = true; this.pump(); }
   }
+  /** Seconds of voice queued but not yet scheduled, guessed from their length (about 15 characters a second). */
+  pendingSeconds() { return this.queue.reduce((n, q) => n + q.text.length / 15, 0); }
   fetchAhead() {
     const gen = this.gen;
-    for (const item of this.queue.slice(0, 2)) {
+    for (const item of this.queue.slice(0, 3)) {
       if (item.audio) continue;
-      item.audio = synthesize(this.provider, item.text, { family: this.family, gender: this.gender, lang: this.lang }, this.ctx)
+      item.audio = synthesize(this.provider, item.text, { family: this.family, gender: this.gender, lang: this.lang }, this.synthCtx)
         .catch(e => { if (gen === this.gen) { this.onError(e); this.stop(); } return null; });
     }
   }
-  async play() {
-    if (this.playing || this.paused || !this.active || !this.queue.length) return;
-    this.playing = true;
+  /** Schedules the pieces in order, each as the last one ends; finishes after the last is heard. */
+  async pump() {
+    if (this.pumping || !this.active) return;
+    this.pumping = true;
     const gen = this.gen;
-    const item = this.queue[0];
-    if (!item.audio) this.fetchAhead();
-    const blob = await item.audio;
-    if (gen !== this.gen || !this.active) return;
-    this.queue.shift();
-    this.fetchAhead();
-    // A sound of listening still being said (backchannel.js) finishes first: the two never overlap.
-    if (blob && this.gate) { await this.gate(); if (gen !== this.gen || !this.active) return; }
-    if (blob) {
-      const url = URL.createObjectURL(blob);
-      try {
-        await new Promise(resolve => {
-          this.audio.onended = resolve; this.audio.onerror = resolve; this.stopWait = resolve;
-          this.audio.src = url;
-          this.audio.playbackRate = Number(this.rate) || 1;
-          const p = this.audio.play(); if (p?.catch) p.catch(resolve);
-        });
-      } finally { URL.revokeObjectURL(url); }
-    }
-    if (gen !== this.gen) return;
-    this.playing = false;
-    if (this.paused) return;   // resume() picks up from here
-    if (this.queue.length) this.play();
-    else if (this.done) this.finish();
+    try {
+      while (this.active && gen === this.gen && this.queue.length) {
+        const item = this.queue[0];
+        if (!item.audio) this.fetchAhead();
+        const blob = await item.audio;
+        if (gen !== this.gen || !this.active) return;
+        this.queue.shift(); this.fetchAhead();
+        if (!blob) continue;
+        // A sound of listening still being said (backchannel.js) finishes first: the two never overlap.
+        if (this.gate && !this.ahead()) { await this.gate(); if (gen !== this.gen || !this.active) return; }
+        if (this.ctx) {
+          let buf = null;
+          try { buf = await this.ctx.decodeAudioData(await blob.arrayBuffer()); } catch {}
+          if (gen !== this.gen || !this.active) return;
+          if (buf) { this.schedule(buf); continue; }
+        }
+        await this.playElement(blob, gen);   // no Web Audio, or a piece it could not decode
+        if (gen !== this.gen) return;
+      }
+    } finally { if (gen === this.gen) this.pumping = false; }
+    if (gen === this.gen && this.active && this.done && !this.queue.length) this.whenHeard(gen);
   }
-  finish() { if (!this.active) return; this.active = false; this.paused = false; const k = this.key; this.key = null; this.onState(false, k); }
-  /** Holds the sentence being read where it is (the next ones keep arriving); resume() goes on. */
-  pause() { if (!this.active || this.paused) return; this.paused = true; try { this.audio?.pause(); } catch {} this.onState(true, this.key); }
+  schedule(buf) {
+    const c = this.ctx, src = c.createBufferSource();
+    src.buffer = buf; src.playbackRate.value = Number(this.rate) || 1;
+    src.connect(c.destination);
+    const at = Math.max(c.currentTime + 0.05, this.nextAt || 0);
+    src.start(at);
+    this.nextAt = at + buf.duration / src.playbackRate.value;
+    this.sources.push(src);
+    src.onended = () => { this.sources = this.sources.filter(s => s !== src); };
+    this.playing = true;
+  }
+  playElement(blob, gen) {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(blob);
+      const end = () => { URL.revokeObjectURL(url); resolve(); };
+      // after what Web Audio still has to play
+      setTimeout(() => {
+        if (gen !== this.gen) return end();
+        this.audio.onended = end; this.audio.onerror = end; this.stopWait = end;
+        this.audio.src = url; this.audio.playbackRate = Number(this.rate) || 1;
+        const p = this.audio.play(); if (p?.catch) p.catch(end);
+      }, this.ahead() * 1000);
+    });
+  }
+  /** Finishes once everything scheduled has been heard (time stands still while paused). */
+  whenHeard(gen) {
+    const check = () => {
+      if (gen !== this.gen || !this.active) return;
+      if (this.queue.length) return this.pump();
+      const left = this.ahead();
+      if (left > 0.02 || this.paused) return void setTimeout(check, Math.max(50, Math.min(500, left * 1000)));
+      this.finish();
+    };
+    check();
+  }
+  finish() { if (!this.active) return; this.active = false; this.paused = false; this.playing = false; const k = this.key; this.key = null; this.onState(false, k); }
+  /** Holds the voice where it is (the next pieces keep arriving); resume() goes on from the same word. */
+  pause() {
+    if (!this.active || this.paused) return; this.paused = true;
+    try { this.ctx?.suspend(); } catch {}
+    try { this.audio?.pause(); } catch {}
+    this.onState(true, this.key);
+  }
   resume() {
     if (!this.active || !this.paused) return;
     this.paused = false;
-    if (this.playing) { const p = this.audio?.play(); if (p?.catch) p.catch(() => {}); }
-    else if (this.queue.length) this.play();
-    else if (this.done) this.finish();
+    try { this.ctx?.resume(); } catch {}
+    if (this.audio?.src && !this.audio.ended && this.audio.paused && this.audio.currentTime > 0) { const p = this.audio.play(); if (p?.catch) p.catch(() => {}); }
+    this.pump();
+    if (this.done && !this.queue.length) this.whenHeard(this.gen);
     this.onState(true, this.key);
   }
   stop() {
     const was = this.active, k = this.key;
-    this.active = false; this.paused = false; this.key = null; this.queue = []; this.playing = false; this.gen = (this.gen || 0) + 1;
+    clearTimeout(this.holdT);
+    this.active = false; this.paused = false; this.key = null; this.queue = []; this.playing = false; this.pumping = false; this.gen = (this.gen || 0) + 1;
+    for (const s of this.sources || []) { try { s.onended = null; s.stop(); } catch {} }
+    this.sources = []; this.nextAt = 0;
+    if (this.ctx?.state === "suspended") this.ctx.resume().catch(() => {});
     try { this.audio?.pause(); } catch {}
     try { this.stopWait?.(); } catch {}
     if (was) this.onState(false, k);

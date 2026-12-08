@@ -442,6 +442,24 @@ export async function useSavedHost() {
   let k = null; try { k = await secrets.get("openrouter"); } catch {}
   return useHost(hostOfKey(k));
 }
+/** The lists of `host`, whichever service is active (December 8, 2026: one model list across both services). */
+export const listFor = host => LISTS[host] || LISTS[DEFAULT_HOST];
+// A second key (December 8, 2026): the other service's key, beside the first, so one list of models reaches
+// OpenRouter and AllModels alike. The first slot keeps its name ("openrouter") so sync carries it as before;
+// each key says which service it belongs to (hostOfKey), whichever slot holds it.
+export const SECOND_KEY = "key2";
+const KEY_SLOTS = ["openrouter", SECOND_KEY];
+/** The key saved for `host`, or null. */
+export async function keyFor(host) {
+  for (const slot of KEY_SLOTS) { const k = await secrets.get(slot).catch(() => null); if (k && hostOfKey(k) === host) return k; }
+  return null;
+}
+/** { openrouter: slot, allmodels: slot } for the services a key is saved for. */
+export async function savedKeys() {
+  const out = {};
+  for (const slot of KEY_SLOTS) { const k = await secrets.get(slot).catch(() => null); if (k) out[hostOfKey(k)] ??= slot; }
+  return out;
+}
 /** The saved choice of model as the active service serves it, else its default. */
 export const modelForHost = id => modelOn(ACTIVE, current(id)) || DEFAULT_REMOTE;
 const offeredFor = id => OFFERED.find(m => m.id === String(id || "").trim()) || null;
@@ -491,13 +509,13 @@ export async function testOpenRouter(key, model) {
 
 export class OpenRouterEngine {
   /** `key` is given only for the setup test; otherwise it is read from the encrypted store. */
-  constructor(tier, { model } = {}, key = null) {
-    this.tier = tier; this.chosen = model || ""; this.model = this.chosen; this.key = key; this.kind = "openrouter"; this.ctrl = null;
+  constructor(tier, { model, host = null } = {}, key = null) {
+    this.tier = tier; this.chosen = model || ""; this.model = this.chosen; this.key = key; this.kind = "openrouter"; this.ctrl = null; this.want = host;   // `host`: the service chosen with the model, when both keys are saved
     this.setHost();
   }
   /** The service the key belongs to (hosts.js): OpenRouter or AllModels. */
   setHost() {
-    this.host = useHost(this.key ? hostOfKey(this.key) : ACTIVE);
+    this.host = useHost(this.key ? hostOfKey(this.key) : this.want || ACTIVE);
     this.where = HOSTS[this.host].where; this.hostName = HOSTS[this.host].name;
     // A model chosen under the other service, or a test with no model, takes this service's own.
     this.model = modelForHost(this.chosen);
@@ -506,7 +524,7 @@ export class OpenRouterEngine {
   get canSearch() { return HOSTS[this.host].search; }
   async isCached() { return true; }
   async load() {
-    if (!this.key) this.key = await secrets.get("openrouter");
+    if (!this.key) this.key = (this.want && await keyFor(this.want)) || await secrets.get("openrouter");
     if (!this.key) throw new Error("No key of your own is saved.");
     this.setHost();
     if (!this.model) throw new Error("No model is chosen.");

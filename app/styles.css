@@ -1542,3 +1542,13 @@ html:not(.composer-chips) #modelRow, html:not(.composer-chips) #voiceWrap { disp
 /* SVG's own defaults inside the drawing: the app's icon rule (svg { stroke: currentColor }) is not meant for it. */
 #firstrun .fr-awaken svg { fill: #000; stroke: none; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; }
 @media (max-width: 480px) { #firstrun .fr-awaken { width: 96px; } }
+
+/* Settings → Model: the models added by hand, and a key for the other service (December 8, 2026). */
+.my-models { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.my-models .muted, .add-key .muted { color: var(--text-muted); font-size: .88rem; }
+.my-models .chip { border: 1px solid var(--border-light); background: transparent; color: inherit; border-radius: 999px; padding: 4px 10px; font-size: .85rem; min-height: 32px; cursor: pointer; }
+.my-models .chip:hover { background: var(--bg-elevated); }
+.add-key { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.add-key[hidden] { display: none; }
+.add-key input { min-width: 0; }
+.add-key .muted { grid-column: 1 / -1; margin: 0; }

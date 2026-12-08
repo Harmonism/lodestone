@@ -4,7 +4,7 @@ import * as corpusPack from "./corpus.js";
 import { Retriever, wantsWhole, wholeArticle, isFollowUp } from "./retrieval.js";
 import { Embedder } from "./embedder.js";
 import { TIERS, MODELS, probeWebGPU, DeviceEngine, ServerEngine, ReaderEngine, isHandheld, isIOS, localInferenceAvailable, defaultModelFor, smallerModelThan, RENTED_CTX, OWNED_CTX, MODEL_CTX, OPEN_CTX, OPEN_MAX_TOKENS, OPEN_MAX_CAP } from "./engine.js";
-import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, modelOn, useHost, useSavedHost, activeHost } from "./phone.js";
+import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, modelOn, useHost, useSavedHost, activeHost, listFor, keyFor, savedKeys, SECOND_KEY } from "./phone.js";
 // The own key's service now: OpenRouter or AllModels.
 const ownHost = () => HOSTS[activeHost()];
 import { routeTurn } from "./route.js";
@@ -821,7 +821,7 @@ function makeEngine() {
     { const e = new ServerEngine(tier, srv); if (DESKTOP) e.rented = () => S.where === "openrouter.ai"; return e; }   // v107: Desktop's rented OpenRouter model takes Lodestone's turn settings (remote.js)
   }
   if (tier.engine === "hosted") return new HostedEngine(tier, { model: S.settings.remote?.tier === "hosted" ? S.settings.remote.model : "" });
-  if (tier.engine === "openrouter") return new OpenRouterEngine(tier, { model: S.settings.remote?.tier === "openrouter" ? S.settings.remote.model : "" });
+  if (tier.engine === "openrouter") return new OpenRouterEngine(tier, S.settings.remote?.tier === "openrouter" ? { model: S.settings.remote.model, host: S.settings.remote.host || null } : {});
   if (tier.engine === "none") return new ReaderEngine(tier);
   // A saved modelKey can name a model this build no longer carries.
   const key = tier.models.includes(S.settings.modelKey) ? S.settings.modelKey : tier.models[0];
@@ -2584,7 +2584,7 @@ async function sendOne(prefill) {
         paint(stripRetrievalNote(out));
         if (speak && speaker.key === am) speaker.feed(stripRetrievalNote(out));
       }
-      paint.flush();
+      if (S.stopRequested) paint.flush(); else await paint.settle();
     } catch (e) {
       clearInterval(thinkT); clearTimeout(bridgeT);
       if (!S.stopRequested) {
@@ -3129,18 +3129,43 @@ const HEAL = { katex: false, inlineKatex: false, singleTilde: false, strikethrou
 function healed(md) {
   try { return remend(md, HEAL).replace(/\[([^\]]*)\]\(streamdown:incomplete-link\)/g, "$1"); } catch { return md; }
 }
+// December 8, 2026: the answer is revealed at an even pace, as chat apps smooth a stream. Providers
+// send text in bursts (several words, then a pause); drawn as it came, it arrived in blocks. Each
+// frame now shows enough to empty what is waiting in about 0.35 s, never less than 40 characters a
+// second, ending on a word where one ends close by; with reduced motion, as it arrives.
+const PACE_MS = 350, PACE_MIN_CPS = 40;
 function streamPainter(body, onPaint) {
-  let text = "", queued = 0, last = "";
-  const frame = () => {
-    queued = 0;
+  let target = "", shown = 0, queued = 0, last = "", lastT = 0;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const draw = text => {
     const html = render(healed(text));
     if (html === last) return;
     last = html;
     try { Idiomorph.morph(body, html, { morphStyle: "innerHTML" }); } catch { body.innerHTML = html; }
     onPaint?.();
   };
-  const paint = t => { text = t; if (!queued) queued = requestAnimationFrame(frame); };
-  paint.flush = () => { if (queued) { cancelAnimationFrame(queued); queued = 0; } frame(); };
+  const frame = now => {
+    queued = 0;
+    const backlog = target.length - shown;
+    if (backlog <= 0) { lastT = 0; return; }
+    const dt = lastT ? Math.min(100, now - lastT) : 16; lastT = now;
+    let to = Math.min(target.length, shown + Math.max(Math.ceil(backlog * dt / PACE_MS), Math.ceil(PACE_MIN_CPS * dt / 1000)));
+    if (to < target.length) { const sp = target.slice(to, to + 12).search(/\s/); if (sp >= 0) to += sp; }
+    shown = to;
+    draw(target.slice(0, shown));
+    if (shown < target.length) queued = requestAnimationFrame(frame);
+  };
+  const paint = t => {
+    t = String(t || "");
+    // A text that changed behind what is shown (a mark taken out) is shown again from where the two agree.
+    if (!t.startsWith(target.slice(0, shown))) { let i = 0; const n = Math.min(shown, t.length); while (i < n && t[i] === target[i]) i++; shown = i; }
+    target = t;
+    if (still) { shown = t.length; draw(t); return; }
+    if (!queued) queued = requestAnimationFrame(frame);
+  };
+  paint.flush = () => { if (queued) { cancelAnimationFrame(queued); queued = 0; } shown = target.length; lastT = 0; draw(target); };
+  /** Lets what is still waiting finish at its pace (at most 0.6 s), then draws the whole. */
+  paint.settle = async () => { const t0 = Date.now(); while (shown < target.length && queued && Date.now() - t0 < 600) await new Promise(r => setTimeout(r, 30)); paint.flush(); };
   return paint;
 }
 
@@ -6646,11 +6671,12 @@ async function renderSettings() {
   $("#setModelOther").hidden = $("#setModelOtherNote").hidden = true;
   if (!DESKTOP && (t.engine === "hosted" || t.engine === "openrouter")) {
     // Phone routes: change the model in place; sign out or forget the key.
-    const reengine = async model => {
-      S.settings.remote = { tier: S.settings.tier, model };
+    const reengine = async (model, host = null) => {
+      S.settings.remote = { tier: S.settings.tier, model, ...(host ? { host } : {}) };
       await store.kv.set("settings", S.settings);
       S.engine = makeEngine();
       try { await S.engine.load(); S.engineReady = true; engineStatus(null); } catch (e) { S.engineReady = false; toast(String(e.message || e)); }
+      if (S.engineReady && S.engine.kind === "openrouter") await rememberModel(S.engine.host, S.engine.model);
       updateBadge();
       $("#chat").append(el("div", { class: "model-switch", role: "status" }, `Now thinking with ${S.engine.describe()}`));
       refreshWebChip();
@@ -6669,37 +6695,83 @@ async function renderSettings() {
         if (await signOutOfAccount()) location.reload();
       } }, "Sign out"));
     } else {
-      for (const m of RECOMMENDED) sel.append(el("option", { value: m.id, title: modelInfo(m.id) }, `${m.label} · ${m.maker} · tested with Lodestone`));
-      for (const m of OFFERED) sel.append(el("option", { value: m.id }, `${m.label} · ${m.maker} · not recommended · doctrinal fidelity`));
-      const cur = S.settings.remote?.model;
-      if (cur && ![...RECOMMENDED, ...OFFERED].some(m => m.id === cur)) sel.append(el("option", { value: cur }, `${cur} · ${assess(cur).note}`));
-      sel.append(el("option", { value: "__other" }, `Another model on ${ownHost().name}…`));
-      sel.value = S.engine?.model || cur || RECOMMENDED[0]?.id;
-      // Any model OpenRouter carries, by its id: tested under the saved key before
-      // the conversation moves to it.
+      // One list across both services (December 8, 2026): each service a key is saved for, its tested models and
+      // those the practitioner has used on it (S.settings.myModels, on this device); a model on the other service
+      // moves the conversation to that service's key. Values are "host|id".
+      const have = await savedKeys(), hosts = Object.keys(HOSTS).filter(h => have[h]);
+      const curHost = S.engine?.host || activeHost(), cur = S.engine?.model || S.settings.remote?.model || "";
+      // A model chosen before this list existed joins it once; after that the list is the practitioner's to prune.
+      if (cur && S.engineReady && !S.settings.myModels) await rememberModel(curHost, cur);
+      hosts.sort((a, b) => (b === curHost) - (a === curHost));
+      for (const h of hosts) {
+        const L = listFor(h), seen = new Set(), items = [];
+        const add = (id, label) => { if (!id || seen.has(id)) return; seen.add(id); items.push(el("option", { value: `${h}|${id}`, title: modelInfo(id) || "" }, label)); };
+        for (const m of L.recommended) add(m.id, `${m.label} · ${m.maker} · tested with Lodestone`);
+        for (const m of L.offered) add(m.id, `${m.label} · ${m.maker} · not recommended · doctrinal fidelity`);
+        for (const m of (S.settings.myModels || []).filter(x => x.host === h)) add(m.id, `${orName(m.id) || m.id} · ${assess(m.id).note}`);
+        if (h === curHost && cur) add(cur, `${orName(cur) || cur} · in use`);   // the model in use, even once taken off the list
+        if (hosts.length > 1) sel.append(el("optgroup", { label: HOSTS[h].name }, items)); else sel.append(...items);
+      }
+      sel.append(el("option", { value: "__other" }, `Another model on ${HOSTS[curHost].name}…`));
+      sel.value = `${curHost}|${cur}`;
+      if (sel.selectedIndex < 0) sel.value = `${curHost}|${listFor(curHost).recommended[0]?.id}`;
+      // Any model the service carries, by its id: tested under that service's key before the conversation moves to it.
       const other = $("#setModelOther"), oid = $("#setModelOtherId"), note = $("#setModelOtherNote");
       const prev = sel.value;
-      showModelInfo("#setModel", "#setModelInfo");
+      const idOf = v => v.slice(v.indexOf("|") + 1);
+      const info = () => showModelInfoOf(sel.value === "__other" ? "" : idOf(sel.value), "#setModelInfo");   // not t(): `t` is the route here
+      info();
       sel.onchange = () => {
-        showModelInfo("#setModel", "#setModelInfo");
+        info();
         if (sel.value === "__other") { other.hidden = false; note.hidden = true; oid.value = ""; oid.focus(); return; }
-        other.hidden = note.hidden = true; reengine(sel.value);
+        other.hidden = note.hidden = true;
+        const v = sel.value, h = v.slice(0, v.indexOf("|"));
+        reengine(idOf(v), h).then(() => { if (h !== curHost) renderSettings(); });
       };
       const useOther = async () => {
         const id = oid.value.trim(); if (!id) return;
-        note.hidden = false; note.textContent = `Asking ${ownHost().name}…`;
-        try { await testOpenRouter(await secrets.get("openrouter"), id); }
-        catch (e) { note.textContent = String(e.message || e); return; }
-        await reengine(id);
+        note.hidden = false; note.textContent = `Asking ${HOSTS[curHost].name}…`;
+        try { await testOpenRouter(await keyFor(curHost) || await secrets.get("openrouter"), id); }
+        catch (e) { note.textContent = String(e.message || e); useHost(curHost); return; }
+        await reengine(id, curHost);
         renderSettings();
         const a = assess(id); if (!a.tested) toast(`${id}: ${a.note}.`, 6000);
       };
       $("#setModelOtherUse").onclick = useOther;
       oid.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); useOther(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sel.value = prev; other.hidden = note.hidden = true; } };
-      acct.append(el("button", { class: "btn ghost", type: "button", onclick: async () => {
-        if (!await ask(`Forget the ${ownHost().name} key on this device? Your conversations stay.`)) return;
-        await secrets.del("openrouter"); S.engineReady = false; updateBadge(); closeDrawers(); S.engine = null; await showSetup();
-      } }, "Forget the key"));
+      // The models added by hand, each removable from the list.
+      const mine = (S.settings.myModels || []).filter(m => have[m.host]);
+      if (mine.length) acct.append(el("div", { class: "my-models" }, el("span", { class: "muted" }, "Your models:"),
+        ...mine.map(m => el("button", { type: "button", class: "chip", title: "Remove from the list", "aria-label": `Remove ${m.id} from the list`, onclick: async () => {
+          S.settings.myModels = (S.settings.myModels || []).filter(x => !(x.host === m.host && x.id === m.id));
+          await store.kv.set("settings", S.settings); renderSettings();
+        } }, `${orName(m.id) || m.id}${hosts.length > 1 ? ` (${HOSTS[m.host].name})` : ""} ×`))));
+      // A key for each service: add the one missing, forget either.
+      for (const h of [...hosts, ...Object.keys(HOSTS).filter(h => !have[h])]) {   // the conversation's service first
+        if (have[h]) {
+          acct.append(el("button", { class: "btn ghost", type: "button", onclick: () => forgetServiceKey(h, have) }, hosts.length > 1 ? `Forget the ${HOSTS[h].name} key` : "Forget the key"));
+          continue;
+        }
+        const box = el("div", { class: "add-key", hidden: true });
+        const inp = el("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: HOSTS[h].keyHint, "aria-label": `Your ${HOSTS[h].name} key` });
+        const msg = el("p", { class: "muted", hidden: true });
+        const save = async () => {
+          const k = inp.value.trim(); if (!k) return;
+          msg.hidden = false;
+          if (hostOfKey(k) !== h) { msg.textContent = `That is not an ${HOSTS[h].name} key (${HOSTS[h].keyHint}).`; return; }
+          msg.textContent = "Checking the key…";
+          try { await testOpenRouter(k, listFor(h).def); }
+          catch (e) { msg.textContent = String(e.message || e); useHost(curHost); return; }
+          useHost(curHost);   // the test put the other service's lists in place: the conversation's come back
+          await secrets.set(have.openrouter || have.allmodels ? SECOND_KEY : "openrouter", k);
+          syncSoon();
+          toast(`${HOSTS[h].name} key saved: its models are in the list.`, 5000);
+          renderSettings();
+        };
+        inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); save(); } };
+        box.append(inp, el("button", { class: "btn", type: "button", onclick: save }, "Use"), msg);
+        acct.append(el("button", { class: "btn ghost", type: "button", onclick: () => { box.hidden = false; inp.focus(); } }, `Add your ${HOSTS[h].name} key`), box);
+      }
     }
     acct.hidden = false;
   } else if (DESKTOP) {
@@ -7595,7 +7667,7 @@ async function droppedFiles(dt) {
 const voiceProvider = () => (S.orVoiceKey || providerOf(S.engine) === "openrouter" ? "openrouter" : DESKTOP ? null : providerOf(S.engine));
 // Only an OpenRouter key reads aloud: an AllModels key in the same slot has no voices.
 const orOnly = k => (k && hostOfKey(k) === "openrouter" ? k : null);
-const orKeyNow = async () => orOnly((DESKTOP ? await DESKTOP.syncKeyGet?.().catch(() => null) : null) || await secrets.get("openrouter").catch(() => null));
+const orKeyNow = async () => orOnly((DESKTOP ? await DESKTOP.syncKeyGet?.().catch(() => null) : null) || await keyFor("openrouter").catch(() => null));
 /** Whether an OpenRouter key is saved, for voiceProvider(); asked again before each recording. */
 async function refreshVoiceKey() { S.orVoiceKey = !!(await orKeyNow()); return S.orVoiceKey; }
 async function voiceCtx(p) { return p === "openrouter" ? { key: await orKeyNow() } : { call: (u, i) => hosted.call(u, i) }; }
@@ -7626,8 +7698,9 @@ async function voiceCreds() {
   const conv = convRoute();
   const own = {}; for (const k of VOICE_KEYS) own[k] = await g("voice-" + k);
   // The key Lodestone thinks with reads aloud too: one key for both.
-  const convKey = conv === "openrouter" ? orOnly(DESKTOP ? await DESKTOP.syncKeyGet?.().catch(() => null) : await g("openrouter")) : null;
-  const textKey = !DESKTOP && !convKey ? orOnly(await g("openrouter")) : null;
+  const convKey = conv === "openrouter" ? orOnly(DESKTOP ? await DESKTOP.syncKeyGet?.().catch(() => null) : await keyFor("openrouter").catch(() => null)) : null;
+  // An OpenRouter key saved beside an AllModels one reads aloud while Lodestone thinks on AllModels (December 8, 2026).
+  const textKey = !DESKTOP && !convKey ? orOnly(await keyFor("openrouter").catch(() => null)) : null;
   const account = DESKTOP ? !!(S.models?.hosted && DESKTOP.voiceSpeak) : !!(await hosted.account().catch(() => null));
   return (voiceCredsCache = { conv, own, account, keys: { openrouter: convKey || own.openrouter || textKey, xai: own.xai, openai: own.openai }, voiceKey: VOICE_KEYS.some(k => own[k]) });
 }
@@ -8632,6 +8705,39 @@ function leave(node, ms = 200) {
   node._leaveT = setTimeout(() => { if (node.classList.contains("leaving")) { node.classList.remove("leaving", "swiped"); node.hidden = true; } }, ms);
 }
 
+// ─── Models of one's own, on either service (December 8, 2026) ───────────────
+// A model used under one's own key is kept in a short list on this device, so it can be chosen again from
+// Settings → Model with the tested ones; with both keys saved the list spans OpenRouter and AllModels.
+async function rememberModel(host, id) {
+  if (!host || !id) return;
+  const L = listFor(host);
+  if ([...L.recommended, ...L.offered].some(m => m.id === id)) return;   // the tested ones are always listed
+  const list = (S.settings.myModels || []).filter(m => !(m.host === host && m.id === id));
+  const next = [{ host, id }, ...list].slice(0, 10);
+  if (JSON.stringify(next) === JSON.stringify(S.settings.myModels || [])) return;
+  S.settings.myModels = next;
+  await store.kv.set("settings", S.settings);
+}
+/** Forgets the key of `host`; the other service's key, if saved, takes the first slot and the conversation moves to it. */
+async function forgetServiceKey(host, have) {
+  const both = have.openrouter && have.allmodels;
+  if (!await ask(`Forget the ${HOSTS[host].name} key on this device? Your conversations stay.`)) return;
+  const slot = have[host];
+  await secrets.del(slot);
+  if (slot === "openrouter" && both) { const k2 = await secrets.get(SECOND_KEY).catch(() => null); if (k2) { await secrets.set("openrouter", k2); await secrets.del(SECOND_KEY); } }
+  if (!both) { S.engineReady = false; updateBadge(); closeDrawers(); S.engine = null; await showSetup(); return; }
+  syncSoon();
+  if (S.engine?.host === host) {
+    const left = host === "openrouter" ? "allmodels" : "openrouter";
+    S.settings.remote = { tier: S.settings.tier, model: listFor(left).def, host: left };
+    await store.kv.set("settings", S.settings);
+    S.engine = makeEngine();
+    try { await S.engine.load(); S.engineReady = true; engineStatus(null); } catch (e) { S.engineReady = false; toast(String(e.message || e)); }
+    updateBadge(); refreshWebChip();
+  }
+  renderSettings();
+}
+
 // ─── The hybrid and the depth of a turn (v107) ───────────────────────────────
 // As Lodestone on Telegram ran Haiku for greetings and short exchanges and Opus for
 // everything else: on a costly model under one's own key, a light model of the same
@@ -8646,6 +8752,13 @@ function showModelInfo(selQ, boxQ) {
   if (info) box.querySelector("p").textContent = t(info);
 }
 
+/** "More info" for a model id (December 8, 2026: the model list's values carry their service). */
+function showModelInfoOf(id, boxQ) {
+  const box = $(boxQ); if (!box) return;
+  const info = id ? modelInfo(id) : "";
+  box.hidden = !info;
+  if (info) box.querySelector("p").textContent = t(info);
+}
 // The OpenRouter model in use: under one's own key in the browser, or rented by
 // Lodestone Desktop on OpenRouter (S.where, S.whereModel); null on any other route.
 const orModelNow = () => S.engine?.kind === "openrouter" ? S.engine.model : (S.engine?.rented?.() && S.whereModel) || null;
