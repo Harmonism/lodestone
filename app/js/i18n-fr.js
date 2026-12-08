@@ -964,6 +964,7 @@ export const FR = {
  "Conversation by voice": "Conversation vocale",
  "Lodestone's pipeline": "Le circuit de Lodestone",
  "Live (Grok)": "En direct (Grok)",
+ "The phone closed the microphone while it was locked. Start again when you are ready.": "Le téléphone a fermé le micro pendant qu’il était verrouillé. Reprenez quand vous voulez.",
  "Live voice": "Voix en direct",
  "Hear it": "L’écouter",
  "Voice ID": "Identifiant de la voix",
