@@ -145,8 +145,10 @@ export class Speaker {
     if (!available()) return;
     const was = this.active, k = this.key;
     this.active = false; this.paused = false; this.key = null; this.held = []; this.gen++;
+    // Only its own queue: with nothing to stop, a sound of listening said beside it (backchannel.js) is not cut (December 8, 2026).
+    if (!was) return;
     try { speechSynthesis.resume(); } catch {}   // a paused queue cancelled while paused stays paused in Chromium
     try { speechSynthesis.cancel(); } catch {}
-    if (was) this.onState(false, k);
+    this.onState(false, k);
   }
 }

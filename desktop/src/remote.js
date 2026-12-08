@@ -321,7 +321,7 @@ async function chat(fetchFn, conf, key, o, signal) {
   const r = isOR ? profileFor(model) : null;
   if (r) {
     if (r.reasoning === "none") body.reasoning = { effort: "none", exclude: true };
-    else if (/^(low|medium|high)$/.test(r.reasoning)) body.reasoning = { effort: r.reasoning, exclude };
+    else if (/^(low|medium|high)$/.test(r.reasoning)) body.reasoning = { effort: lo.quick ? "low" : r.reasoning, exclude };   // quick: a light turn by voice (December 8, 2026)
     else body.reasoning = { exclude };
     if (r.minTokens && (body.max_tokens || 0) < r.minTokens) body.max_tokens = r.minTokens;
   } else if (isOR) {

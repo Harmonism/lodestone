@@ -19,10 +19,12 @@ import { render } from "./md.js";
 import { readAttachment, filesBlock, MAX_FILE_CHARS, kindOf, speechLanguage, transcribeClip, setSpeechMode, setNativeSpeech, sizeLabel } from "./attach.js";
 import { scanMessage, leaveOutMessage, redact, leaveOut, scanText } from "./privacygate.js";
 import * as speechWeb from "./speechweb.js";
-import { CloudSpeaker, providerOf, PROVIDER_LABEL, transcribe as cloudTranscribe, FAMILIES, ROUTE_LABEL, chooseRoute, keyKind, testVoiceKey, orFamilyFor, onVoiceSubstitute, clearPolicyBlocks } from "./voicecloud.js";
+import { CloudSpeaker, synthesize, providerOf, PROVIDER_LABEL, transcribe as cloudTranscribe, FAMILIES, ROUTE_LABEL, chooseRoute, keyKind, testVoiceKey, orFamilyFor, onVoiceSubstitute, clearPolicyBlocks } from "./voicecloud.js";
 import { wikiLookup } from "./wikilookup.js";
 import { normUsage } from "./sse.js";
 import * as voice from "./voice.js";
+import { Backchannel } from "./backchannel.js";
+import { wavOf, isBackchannel, isEcho } from "./turn-core.js";
 import * as learning from "./learning.js";
 import * as lifebook from "./lifebook.js";
 import { asksAboutLodestone, selfBlock } from "./selfknow.js";
@@ -331,6 +333,9 @@ function applyDisplay() {
  *  mode unless "Developed" was chosen; the length never cuts what safety needs. */
 const replyLen = () => S.settings?.replyLen || (S.settings?.simple ? "short" : "full");
 const lengthBlock = () => replyLen() === "short" ? "<reply_length>\nThis practitioner asked for short replies. Two to four sentences, under 70 words: the one thing that matters most for them now, in plain words, then at most one question. No lists. If they ask for more, give more. Never shorten what their safety needs: when something sounds urgent, say plainly and first what to do now.\n</reply_length>" : "";
+// A conversation by voice (December 8, 2026): the reply is heard sentence by sentence as it is written,
+// so it is written to be heard. Per turn, after <temporal>: the cached head of the prompt is untouched.
+const spokenBlock = () => "<spoken_conversation>\nThis turn is a conversation by voice: each sentence you write is heard the moment it is written, and nothing is read. Answer as one person answers another aloud. Your first sentence is short, a few words, and goes straight to them: a brief natural reaction where one fits (in their language, such as \"Yes, exactly.\", \"Oh, that is hard.\", \"Right, so…\"), or the answer itself; never a formula, never the opening you used last time. A small sound of listening may already have been heard, so do not begin with \"mm\", \"hmm\" or \"I hear you\". Then short spoken sentences, one idea at a time: usually two to five, longer only when they ask for depth or an explanation, and then still as speech. No markdown, lists, headings, tables, links, bold, article titles or emoji; numbers, doses and times written as they are said. At most one question, at the end, and only when it serves them. Never mention that this is by voice. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.\n</spoken_conversation>";
 
 function applyTheme(t) {
   const mode = t === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : (t || "dark");
@@ -2117,7 +2122,7 @@ function turnLang(text, history = []) {
   return "en";
 }
 
-async function prepareTurn(text, history, { getWeb = null, files = [], folders = false, summary = null } = {}) {
+async function prepareTurn(text, history, { getWeb = null, files = [], folders = false, summary = null, spoken = false } = {}) {
   const lang = turnLang(text, history);
   S.lastLang = lang;
   const runtime = S.pack.runtime;
@@ -2252,6 +2257,7 @@ async function prepareTurn(text, history, { getWeb = null, files = [], folders =
       calibration: calib.blocks,
       reading: reading.block,
       length: lengthBlock(),
+      spoken: spoken ? spokenBlock() : "",
       prefs: firstRun.prefsBlock(S.settings, { hasProfile: !!S.assessment }),   // first-run choices (November 20, 2026)
       lang,
     } });
@@ -2436,6 +2442,7 @@ async function sendOne(prefill) {
   const keep = S.retrying ? null : rememberAsked(text);
   const replyTo = prefill == null ? S.replyTo : null; S.turnReply = replyTo;
   const spoke = S.dictated; S.dictated = false;
+  const talking = T.on && spoke;   // a turn of the conversation by voice (December 8, 2026)
   speaker.stop(); (voice.available() || speakViaProvider()) && primeSpeech();
   S.busy = true; S.stopRequested = false;
   // v99: only words taken from the box leave it; a retry or a spoken turn leaves what waits there (as 1.13.1 meant).
@@ -2480,7 +2487,7 @@ async function sendOne(prefill) {
     // a crisis or a care moment is never kept as a fact.
     const notesBefore = S.profile.notes;
     if (keep) S.profile.notes = withMemory(notesBefore, keep);
-    const turn = await prepareTurn(text, history, { getWeb, files, folders: true, summary: threadSummary(thread) });
+    const turn = await prepareTurn(text, history, { getWeb, files, folders: true, summary: threadSummary(thread), spoken: talking });
     turnForNotice = turn;
     if (keep) {
       S.profile.notes = notesBefore;
@@ -2522,12 +2529,15 @@ async function sendOne(prefill) {
 
     // v107: how much depth this turn needs, and on the hybrid which model answers it.
     await offerHybrid();
-    const plan = await planTurn(text, turn, { heavy: !!(files.length || images?.length || web.length || webViaProvider), fitted, tier });
+    const plan = await planTurn(text, turn, { heavy: !!(files.length || images?.length || web.length || webViaProvider), fitted, tier, talking });
     const am = { threadId: thread.id, role: "assistant", content: "", meta: { ...hereMeta(), sources, web: web.map(r => ({ title: r.title, url: r.url })), yours: turn.yours, model: S.engine.describe(plan.model || null), witness: w?.strength || null, ...(turn.recalled?.length ? { recalled: turn.recalled } : {}), ...(turn.care ? { care: turn.care.level } : {}) } };
     // Spoken as it is written, when the mode asks for it (never in witness mode, never a crisis reply: those never reach here).
     // Not spoken: witness mode, and a care moment (1.13.1), read rather than heard in passing.
     const speak = wantsSpeech(spoke) && !w && !turn.care && (await startSpeaking(am, turn.lang || detectLang(text, S.settings.lang || "auto")));
     if (speak && voiceSettings().mode === "voice") voiceOnly.add(am);
+    // By voice, an answer that needs depth and is slow to begin is bridged ("let me think"), as a person would (December 8, 2026).
+    let begun = false, bridgeT = 0;
+    if (speak && talking && plan.depth !== "light" && talkSoundsOn()) bridgeT = setTimeout(() => { if (!begun && T.on && speaker.key === am && !S.stopRequested) backch.say("think"); }, THINK_BRIDGE_MS);
     const node = msgNode(am); node.classList.add("streaming", "fresh"); if (showing()) chat.append(node);
     S.liveNode = node; S.liveThread = thread.id; S.liveAm = am;
     const body = node.querySelector(".body"); body.classList.add("typing");
@@ -2562,6 +2572,7 @@ async function sendOne(prefill) {
         if (hold) continue;   // guarded: nothing shown or kept until checked (guard.js), so no unchecked draft survives a crash
         if (thinking.isConnected && stripRetrievalNote(out).trim()) { clearInterval(thinkT); thinking.remove(); }
         paint(stripRetrievalNote(out));
+        if (!begun && stripRetrievalNote(out).trim()) { begun = true; clearTimeout(bridgeT); }
         if (speak && speaker.key === am) speaker.feed(stripRetrievalNote(out));
         if (out.trim()) keepPartial();
       }
@@ -2569,12 +2580,13 @@ async function sendOne(prefill) {
         const g = await guardReply(turn, text, out, plan);
         out = g.out; if (g.status) { am.meta.guard = g.status; if (g.broken) am.meta.guardBroken = g.broken; }
         clearInterval(thinkT); if (thinking.isConnected) thinking.remove();
+        begun = true; clearTimeout(bridgeT);
         paint(stripRetrievalNote(out));
         if (speak && speaker.key === am) speaker.feed(stripRetrievalNote(out));
       }
       paint.flush();
     } catch (e) {
-      clearInterval(thinkT);
+      clearInterval(thinkT); clearTimeout(bridgeT);
       if (!S.stopRequested) {
         await saving;
         const kept = stripRetrievalNote(out).trim();
@@ -2592,7 +2604,7 @@ async function sendOne(prefill) {
       }
     }
     await saving;
-    clearInterval(thinkT);
+    clearInterval(thinkT); clearTimeout(bridgeT);
     body.classList.remove("typing");
     if (speak && speaker.key === am) { if (S.stopRequested) speaker.stop(); else speaker.feed(stripRetrievalNote(out), true); }
     if (S.stopRequested) am.meta.stopped = true;
@@ -3239,10 +3251,14 @@ function onSpeakState(on, key) {
 const deviceSpeaker = new voice.Speaker(onSpeakState);
 const cloudSpeaker = new CloudSpeaker(onSpeakState, e => toast(`Not read aloud: ${e.message || e}`, 6000));
 let speaker = deviceSpeaker;
+// The sounds of listening in a conversation by voice (backchannel.js); the natural voice waits for one to finish.
+const backch = new Backchannel();
+cloudSpeaker.gate = () => backch.idle();
 
 // A phone's browser speaks only after a gesture; the click that sends is one.
 function primeSpeech() {
   cloudSpeaker.prime();   // the natural voice is settled only when the answer begins: both are unlocked
+  backch.prime();
   try { if (!S.speechPrimed) { speechSynthesis.speak(new SpeechSynthesisUtterance("")); S.speechPrimed = true; } } catch {}
 }
 
@@ -7725,24 +7741,36 @@ function setMic() {
   b.setAttribute("aria-label", label);
 }
 
-// ─── A conversation by voice (1.13, after Sesame's and Pi's) ──────────────────
-// Hands free: Lodestone listens, hears the end of what was said by the silence
-// after it, writes it out (on this computer, or through the provider chosen in
-// Settings → Dictation), sends it, speaks the answer, and listens again.
-// Speaking over the answer interrupts it. Each turn is an ordinary message: the
-// crisis gate, the care layer and the day's limits hold as in writing; a crisis
-// answer, or the pause bell, ends the conversation by voice so it can be read.
-// Esc, End, or two minutes of silence end it.
+// ─── A conversation by voice (1.13, after Sesame's and Pi's; rebuilt December 8, 2026) ───
+// Hands free: Lodestone listens, hears the end of what was said, writes it out (on
+// this computer, or through the provider chosen in Settings → Dictation), sends it,
+// speaks the answer, and listens again. Each turn is an ordinary message: the crisis
+// gate, the care layer and the day's limits hold as in writing; a crisis answer, or
+// the pause bell, ends the conversation by voice so it can be read. Esc, End, or two
+// minutes of silence end it.
+// December 8, 2026, on the field's best open practice:
+//   when a turn ends: Silero VAD and Pipecat's Smart Turn v3.2, off the UI thread
+//     (turn-worklet.js → turn-worker.js → turn-core.js): a finished sentence is answered
+//     about 0.2 s after its last word, a pause to think is waited for, up to 2.4 s;
+//   the sounds of listening (backchannel.js), "mm-hm" in a pause the turn model hears
+//     as unfinished, as pipecat-backchannel times its continuers;
+//   speaking over the answer holds it at once, and a "mm-hm", a "yeah" or Lodestone's
+//     own voice come back through the microphone let it go on (LiveKit's handling of
+//     false interruptions; Pipecat's and AssemblyAI's backchannel filters); real words stop it;
+//   speech heard while the last words are written out joins them as one message;
+//   the quick path for light turns and the bridge before deep ones (planTurn, sendOne),
+//     and replies written to be heard (spokenBlock).
 
-const T = { on: false, phase: "off", gen: 0, stream: null, ctx: null, an: null, buf: null, mr: null, chunks: [], tick: null, noise: 0.01, speechAt: 0, voiceAt: 0, listenAt: 0, barge: 0 };
-const TALK_SILENCE_MS = 1100, TALK_MIN_SPEECH_MS = 350, TALK_IDLE_MS = 120000;
-
-function talkLevel() {
-  if (!T.an) return 0;
-  T.an.getFloatTimeDomainData(T.buf);
-  let s = 0; for (const v of T.buf) s += v * v;
-  return Math.sqrt(s / T.buf.length);
-}
+const T = { on: false, phase: "off", gen: 0, stream: null, ctx: null, node: null, sink: null, worker: null, mode: "", tick: null,
+  parts: [], inflight: 0, userTurn: false, barged: false, lastBc: 0, idleAt: 0, held: false, level: 0 };
+// The sounds of listening: a continuer in a pause the turn model finds unfinished but not a search for words
+// (0.15 ≤ p < 0.5), after two seconds of speech, four seconds apart, seven times in ten; without the turn
+// model, after six seconds of speech. An acknowledgement on four turns in five of a second or more; a bridge
+// when an answer that needs depth has not begun after 1.4 s. S.settings.talkSounds === false turns them off.
+const BC_MIN_VOICED_MS = 2000, BC_LEVEL_VOICED_MS = 6000, BC_GAP_MS = 4000, BC_SHARE = 0.7, ACK_MIN_MS = 900, ACK_SHARE = 0.8, THINK_BRIDGE_MS = 1400;
+// Speaking over the answer for 0.4 s holds it; two minutes without a word end the conversation by voice.
+const BARGE_MS = 400, TALK_IDLE_MS = 120000;
+const talkSoundsOn = () => S.settings.talkSounds !== false;
 
 function setTalk(label) {
   const bar = $("#talkbar"), b = $("#talkBtn");
@@ -7756,101 +7784,193 @@ function setTalk(label) {
 async function talkStart() {
   // One start at a time (1.13.1): a double click opened two microphones, one never closed.
   if (T.on || T.starting || D.rec || D.working || D.starting) return;
+  if (!window.AudioWorkletNode || !window.Worker) { toast("This browser cannot hold a conversation by voice. Dictation still works.", 7000); return; }
   T.starting = true;
   let stream;
   try {
     if (!(await ensureSpeechModel())) return;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch (e) { toast(e?.name === "NotAllowedError" ? "The microphone is not allowed for Lodestone." : `The microphone could not be opened: ${e.message || e}`, 7000); return; }
+    primeSpeech();   // still within the tap: a phone plays nothing a page starts on its own
+    T.stream = stream;
+    T.on = true; T.phase = "starting"; setTalk("Getting ready to listen…");
+    try {
+      T.ctx = new AudioContext(); T.ctx.resume?.().catch(() => {});
+      await T.ctx.audioWorklet.addModule(new URL("./turn-worklet.js", import.meta.url));
+      T.node = new AudioWorkletNode(T.ctx, "turn-tap");
+      T.sink = T.ctx.createGain(); T.sink.gain.value = 0;   // pulled by the output, heard by no one
+      T.ctx.createMediaStreamSource(stream).connect(T.node); T.node.connect(T.sink).connect(T.ctx.destination);
+      const ch = new MessageChannel();
+      T.node.port.postMessage({ port: ch.port1 }, [ch.port1]);
+      T.worker = new Worker(new URL("./turn-worker.js", import.meta.url), { type: "module" });
+      const ready = new Promise((res, rej) => {
+        const to = setTimeout(() => rej(new Error("the turn detector did not start")), 30000);
+        T.worker.onmessage = e => { if (e.data?.type === "ready") { clearTimeout(to); res(e.data); } };
+        T.worker.onerror = e => { clearTimeout(to); rej(new Error(e.message || "the turn detector failed")); };
+      });
+      T.worker.postMessage({ type: "init", port: ch.port2 }, [ch.port2]);
+      const r = await ready;
+      if (!T.on) return;
+      T.mode = r.mode; if (r.why) logDiag("talk", r.why);
+      T.worker.onmessage = e => talkEvent(e.data);
+    } catch (e) { const on = T.on; talkEnd(); if (on) toast(`The conversation by voice could not start: ${e.message || e}`, 7000); return; }
   } finally { T.starting = false; }
-  if (T.on || D.rec) { stream.getTracks().forEach(t => t.stop()); return; }
-  T.stream = stream;
-  try { T.ctx = new AudioContext(); T.ctx.resume?.().catch(() => {}); T.an = T.ctx.createAnalyser(); T.an.fftSize = 1024; T.ctx.createMediaStreamSource(stream).connect(T.an); T.buf = new Float32Array(T.an.fftSize); }
-  catch { stream.getTracks().forEach(t => t.stop()); toast("The microphone's sound cannot be read here."); return; }
-  T.on = true; T.noise = 0.01;
-  primeSpeech();
+  T.lastBc = 0; T.idleAt = Date.now();
+  talkSounds();
   toast("A conversation by voice: speak when you are ready. Esc or End stops it.", 4500);
   talkListen();
-  T.tick = setInterval(talkTick, 50);
+  T.tick = setInterval(talkTick, 100);
 }
 
-function talkRecord() {
-  const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(t => MediaRecorder.isTypeSupported?.(t)) || "";
-  T.chunks = [];
-  T.mr = new MediaRecorder(T.stream, mime ? { mimeType: mime } : undefined);
-  T.mr.ondataavailable = e => { if (e.data?.size) T.chunks.push(e.data); };
-  T.mr.start(250);
+/** Readies the sounds of listening in the voice that reads the answers, in the conversation's language. */
+async function talkSounds() {
+  if (!talkSoundsOn()) return;
+  const lang = String(S.lastLang || dictCode() || "en").slice(0, 2);
+  const v = voiceSettings();
+  const plan = await voicePlan().catch(() => null);
+  if (!T.on) return;
+  if (plan) { backch.prepare({ lang, sig: `${plan.route}|${plan.family}|${v.gender}|${lang}`, synth: t => synthesize(plan.route, t, { family: plan.family, gender: v.gender, lang }, plan.ctx) }); return; }
+  if (!voice.available()) { backch.prepare({ lang }); return; }
+  const chosen = voice.pickVoice(await voice.voices(), lang, v.gender, v.names?.[lang] || "");
+  backch.prepare({ lang, sig: `device|${lang}`, device: chosen ? { voice: chosen, rate: Number(v.rate) || 1 } : null });
 }
 
 function talkListen() {
   if (!T.on) return;
-  try { if (T.mr?.state === "recording") T.mr.stop(); } catch {}
   T.gen++;   // whatever was under way (a transcription, an answer) no longer moves the conversation on
-  T.phase = "listening"; T.speechAt = 0; T.voiceAt = 0; T.barge = 0; T.listenAt = Date.now();
-  talkRecord();
+  T.phase = "listening"; T.parts = []; T.inflight = 0; T.userTurn = false; T.barged = false; T.idleAt = Date.now();
+  T.worker?.postMessage({ type: "reset" });
   setTalk("Listening: speak when you are ready");
 }
 
+/** Ten times a second: Lodestone's own sounds kept out of what is heard, the meter, and the long silence. */
 function talkTick() {
   if (!T.on) return;
-  const lvl = talkLevel(), now = Date.now();
-  const th = Math.max(0.012, T.noise * 3);
-  $("#talkMeter")?.style.setProperty("--lvl", Math.min(1, Math.max(0.04, lvl * 8)).toFixed(3));
-  if (T.phase === "listening") {
-    if (lvl > th) { if (!T.speechAt) T.speechAt = now; T.voiceAt = now; }
-    else if (!T.speechAt) T.noise = T.noise * 0.95 + lvl * 0.05;
-    if (T.speechAt && now - T.voiceAt > TALK_SILENCE_MS) {
-      if (T.voiceAt - T.speechAt >= TALK_MIN_SPEECH_MS) talkHeard();
-      else { T.speechAt = 0; T.voiceAt = 0; }   // a cough, a click: not speech
-    } else if (!T.speechAt && now - T.listenAt > TALK_IDLE_MS) talkEnd("The conversation by voice ended after two minutes of silence.");
-  } else if ((T.phase === "speaking" || T.phase === "answering") && speaker.active) {
-    // Speaking over the answer stops it (the voice, and the writing if it is still going), and Lodestone listens.
-    T.barge = lvl > th * 2.2 ? T.barge + 50 : Math.max(0, T.barge - 25);
-    if (T.barge >= 300) { speaker.stop(); if (S.busy) stopAnswer(); talkListen(); }
+  const held = backch.busy();
+  if (held !== T.held) { T.held = held; T.worker?.postMessage({ type: "hold", on: held }); }
+  $("#talkMeter")?.style.setProperty("--lvl", Math.min(1, Math.max(0.04, T.level * 8)).toFixed(3));
+  if (T.phase === "listening" && !T.userTurn && !T.parts.length && !T.inflight && Date.now() - T.idleAt > TALK_IDLE_MS) talkEnd("The conversation by voice ended after two minutes of silence.");
+}
+
+function talkEvent(ev) {
+  if (!T.on || !ev) return;
+  const answering = T.phase === "speaking" || T.phase === "answering";
+  switch (ev.type) {
+    case "vad":
+      T.level = ev.level || 0;
+      // Speaking over the answer holds it at once; what was said decides, once written out, whether it stops.
+      if (answering && speaker.active && !speaker.paused && !T.barged && ev.run >= BARGE_MS && !backch.busy()) {
+        T.barged = true; speaker.pause(); setTalk("Listening…");
+      }
+      break;
+    case "start":
+      T.userTurn = true; T.idleAt = Date.now();
+      break;
+    case "pause":
+      if (T.phase !== "listening" || !talkSoundsOn() || Date.now() - T.lastBc < BC_GAP_MS) break;
+      if (ev.p == null ? ev.voiced >= BC_LEVEL_VOICED_MS : ev.voiced >= BC_MIN_VOICED_MS && ev.p >= 0.15 && ev.p < 0.5 && Math.random() < BC_SHARE)
+        if (backch.say("listen", { volume: 0.6 })) T.lastBc = Date.now();
+      break;
+    case "discard":
+      T.userTurn = false;
+      if (T.barged) talkResume();
+      else if (T.phase === "writing" && !T.inflight) talkFlush();
+      break;
+    case "end":
+      T.userTurn = false; T.idleAt = Date.now();
+      if (answering) talkOver(ev);
+      else talkHeard(ev);
+      break;
+    case "error":
+      logDiag("talk", ev.message);
+      break;
   }
 }
 
-function talkHeard() {
+/** Writes out a turn's sound: Whisper on this device, or the provider chosen in Settings → Dictation. */
+async function talkTranscribe(audio) {
+  const blob = wavOf(audio);
+  const p = dictViaProvider() ? voiceProvider() : null;
+  return tidySaid(p ? await cloudTranscribe(p, blob, dictCode(), await voiceCtx(p)) : await transcribeClip(blob, dictLanguage()));
+}
+
+/** A turn heard while Lodestone listens; with any turns heard after it, sent as one message once nothing more is coming. */
+async function talkHeard(ev) {
+  const gen = T.gen;
   T.phase = "writing";
   const via = dictViaProvider() ? voiceProvider() : null;
   setTalk(via ? `Writing it out through ${PROVIDER_LABEL[via]}…` : `Writing it out on ${HERE}…`);
-  const mr = T.mr, gen = T.gen;
-  mr.onstop = async () => {
-    const blob = new Blob(T.chunks, { type: mr.mimeType || "audio/webm" });
-    let text = "";
-    try {
-      const p = dictViaProvider() ? voiceProvider() : null;
-      text = p ? await cloudTranscribe(p, blob, dictCode(), await voiceCtx(p)) : await transcribeClip(blob, dictLanguage());
-    } catch (e) { toast(`Not heard: ${e.message || e}`, 5000); }
-    if (!T.on || gen !== T.gen) return;
-    text = tidySaid(text);
-    if (!text) { talkListen(); return; }
-    T.phase = "answering"; setTalk("Lodestone is answering…");
-    while (S.busy) await new Promise(r => setTimeout(r, 200));   // an answer stopped by speaking over it is still closing
-    const before = S.history.length;
-    // Sent as it was heard: the message box, and what waits in it, are left as they are (1.13.1).
-    S.dictated = true;
-    await send(text);
-    if (!T.on || gen !== T.gen) return;   // spoken over: the new words lead now
-    if (S.history.length === before) { talkEnd("Lodestone could not answer just now; your words are in the message box."); return; }
-    // A crisis answer, or the crisis line after a care moment: read, not heard in passing.
-    const tail = S.history.slice(before);
-    if (tail.some(m => m.meta?.crisis || m.meta?.notice === "care")) { talkEnd("The conversation by voice has paused: please read what Lodestone wrote."); return; }
-    if (speaker.active) { T.phase = "speaking"; setTalk("Lodestone is speaking: speak to interrupt"); }
-    else talkListen();
-  };
-  try { mr.stop(); } catch { talkListen(); }
+  // Heard: a short acknowledgement at once, on most turns, while the words are written out.
+  if (talkSoundsOn() && ev.voiced >= ACK_MIN_MS && Math.random() < ACK_SHARE) backch.say(ev.voiced >= 6000 && Math.random() < 0.5 ? "long" : "heard");
+  const slot = T.parts.length; T.parts.push(""); T.inflight++;
+  let text = "";
+  try { text = await talkTranscribe(ev.audio); } catch (e) { toast(`Not heard: ${e.message || e}`, 5000); }
+  if (!T.on || gen !== T.gen) return;
+  T.parts[slot] = text; T.inflight--;
+  if (!T.inflight && !T.userTurn) talkFlush();   // otherwise they went on: the next turn's end sends all of it
+}
+
+function talkFlush() {
+  const all = T.parts.filter(Boolean).join(" ").trim();
+  T.parts = [];
+  if (!all) { talkListen(); return; }
+  talkSend(all, T.gen);
+}
+
+/** Words heard over Lodestone's answer: a listener's "mm-hm" or its own voice let it go on; anything else stops it and is answered. */
+async function talkOver(ev) {
+  const gen = T.gen;
+  let text = "";
+  try { text = await talkTranscribe(ev.audio); } catch (e) { logDiag("talk", e?.message || e); }
+  if (!T.on || gen !== T.gen) return;
+  const spoken = `${S.liveAm?.content || ""} ${[...S.history].reverse().find(m => m.role === "assistant")?.content || ""}`;
+  if (isBackchannel(text) || isEcho(text, spoken)) { talkResume(); return; }
+  // A real interruption: the answer stops where it was, and what they said is answered.
+  T.phase = "writing";   // before the stop, so the end of the voice does not start listening afresh
+  backch.stop(); speaker.stop(); if (S.busy) stopAnswer();
+  T.barged = false; T.parts = [text]; T.inflight = 0;
+  if (!T.userTurn) talkFlush();
+}
+
+/** A false interruption: the voice goes on from where it was held. */
+function talkResume() {
+  T.barged = false;
+  if (speaker.active && speaker.paused) speaker.resume();
+  if (T.phase === "speaking" || T.phase === "answering") setTalk(speaker.active ? "Lodestone is speaking: speak to interrupt" : "Lodestone is answering…");
+}
+
+async function talkSend(text, gen = T.gen) {
+  T.phase = "answering"; T.barged = false; setTalk("Lodestone is answering…");
+  T.worker?.postMessage({ type: "reset" });
+  while (S.busy) await new Promise(r => setTimeout(r, 200));   // an answer stopped by speaking over it is still closing
+  if (!T.on || gen !== T.gen) return;
+  const before = S.history.length;
+  // Sent as it was heard: the message box, and what waits in it, are left as they are (1.13.1).
+  S.dictated = true;
+  await send(text);
+  if (!T.on || gen !== T.gen) return;   // spoken over: the new words lead now
+  if (S.history.length === before) { talkEnd("Lodestone could not answer just now; your words are in the message box."); return; }
+  // A crisis answer, or the crisis line after a care moment: read, not heard in passing.
+  const tail = S.history.slice(before);
+  if (tail.some(m => m.meta?.crisis || m.meta?.notice === "care")) { talkEnd("The conversation by voice has paused: please read what Lodestone wrote."); return; }
+  talkSounds();   // the conversation's language may have changed with this turn
+  if (speaker.active) { T.phase = "speaking"; setTalk("Lodestone is speaking: speak to interrupt"); }
+  else talkListen();
 }
 
 function talkEnd(why = "") {
   if (!T.on) return;
-  T.on = false; T.phase = "off";
+  T.on = false; T.phase = "off"; T.parts = []; T.inflight = 0; T.barged = false; T.userTurn = false;
+  backch.stop();
   speaker.stop();   // ended, the voice stops too (1.13.1)
   clearInterval(T.tick); T.tick = null;
-  try { if (T.mr?.state === "recording") { T.mr.onstop = null; T.mr.stop(); } } catch {}
+  try { T.worker?.terminate(); } catch {}
+  T.worker = null;
+  try { T.node?.disconnect(); } catch {}
+  T.node = null; T.sink = null;
   T.stream?.getTracks().forEach(t => t.stop()); T.stream = null;
   try { T.ctx?.close(); } catch {}
-  T.ctx = null; T.an = null;
+  T.ctx = null; T.held = false;
   setTalk();
   if (why) toast(why, 5000);
 }
@@ -8530,18 +8650,25 @@ function showModelInfo(selQ, boxQ) {
 // Lodestone Desktop on OpenRouter (S.where, S.whereModel); null on any other route.
 const orModelNow = () => S.engine?.kind === "openrouter" ? S.engine.model : (S.engine?.rented?.() && S.whereModel) || null;
 const hybridLight = () => { const m = orModelNow(); return m ? lightFor(m) : null; };
-async function planTurn(text, turn, { heavy = false, fitted = null, tier = null } = {}) {
+async function planTurn(text, turn, { heavy = false, fitted = null, tier = null, talking = false } = {}) {
   if (!orModelNow()) return {};
-  const r = routeTurn(text, { first: !S.history.some(m => m.role === "assistant"), retrying: !!S.retrying, heavy, witness: !!turn.w, care: !!turn.care });
-  const light = S.settings.hybrid === true ? hybridLight() : null;
+  const marks = { retrying: !!S.retrying, heavy, witness: !!turn.w, care: !!turn.care };
+  let r = routeTurn(text, { ...marks, first: !S.history.some(m => m.role === "assistant") });
+  // By voice a greeting is answered as one, even as the first words of a conversation (December 8, 2026).
+  if (talking && r.reason === "opening") { const g = routeTurn(text, marks); if (g.reason === "greeting") r = g; }
+  // By voice the quick path is taken whatever the written hybrid's setting (S.settings.talkFast === false declines it).
+  const light = S.settings.hybrid === true || (talking && S.settings.talkFast !== false) ? hybridLight() : null;
   let depth = r.depth;
-  if (depth === "ask") depth = light ? await S.engine.classify(text, light.id) : "deep";
-  if (depth !== "light" || !light) return { depth: depth === "light" ? "light" : "deep" };
+  // By voice no turn waits on the classifier's round trip: up to sixteen words light, past them deep.
+  if (depth === "ask") depth = talking ? ((text.match(/[\p{L}\p{N}'’-]+/gu) || []).length <= 16 ? "light" : "deep") : light ? await S.engine.classify(text, light.id) : "deep";
+  // Quick: a light turn by voice, where the model chosen also deliberates less (phone.js, remote.js).
+  const quick = talking && depth === "light" ? { quick: true } : {};
+  if (depth !== "light" || !light) return { depth: depth === "light" ? "light" : "deep", ...quick };
   // The light model must hold the conversation as it was fitted for the chosen one.
   const room = orContext(light.id);
   const need = (fitted?.messages || []).reduce((n, m) => n + estTokens(typeof m.content === "string" ? m.content : JSON.stringify(m.content)), 0) + (tier?.maxTokens || 0);
   if (room && need > room * 0.9) return { depth: "deep" };
-  return { depth: "light", model: light.id };
+  return { depth: "light", model: light.id, ...quick };
 }
 // Asked once, the first time a costly model with a light line answers.
 async function offerHybrid() {
