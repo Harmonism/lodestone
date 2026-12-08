@@ -3,7 +3,7 @@
 Usage: python3 tools/test-live-voice.py [path/to/lodestone/app]   (needs: pip install playwright; playwright install chromium)
 xAI's voice list, its speech endpoint and realtime socket mocked. Checks: Settings → Spoken replies lists Grok Voice's voices
 for the key when Live is chosen; a voice is heard before it is chosen; a chosen voice and a voice of one's own (by ID) are
-kept; a live conversation opens in the voice chosen; without a choice it is Ara; in French the picker is in French.
+kept; a live conversation opens in the voice chosen; without a choice it is Eve; in French the picker is in French.
 """
 import base64, json, os, sys, tempfile, threading, time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -14,7 +14,7 @@ class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
     def log_message(self, *a): pass
 OR_KEY, XAI_KEY = "sk-or-v1-" + "goodkeygoodkeygoodkey00", "xai-" + "goodkeygoodkeygoodkeygoodkey"
-VOICES = [{"voice_id": "ara", "name": "Ara", "language": None}, {"voice_id": "eve", "name": "Eve", "language": None}, {"voice_id": "rex", "name": "Rex", "language": None}, {"voice_id": "liora", "name": "Liora", "language": None}]
+VOICES = [{"voice_id": "ara", "name": "Ara", "language": None}, {"voice_id": "eve", "name": "Eve", "language": None}, {"voice_id": "helios", "name": "Helios", "language": None}, {"voice_id": "liora", "name": "Liora", "language": None}]
 MP3 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "silence.mp3"), "rb").read() if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "silence.mp3")) else b"ID3\x04\x00\x00\x00\x00\x00\x00"
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", 8797), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -46,7 +46,9 @@ def main():
             def msg(m):
                 if isinstance(m, bytes): return
                 j = json.loads(m); X["sent"].append(j)
-                if j.get("type") == "session.update": ws.send(json.dumps({"type": "session.updated", "session": {}}))
+                if j.get("type") == "session.update":
+                    if X.get("refuse") and j["session"].get("voice") == X["refuse"]: ws.send(json.dumps({"type": "error", "error": {"message": f"Invalid voice: {X['refuse']}"}}))
+                    else: ws.send(json.dumps({"type": "session.updated", "session": {}}))
             ws.on_message(msg)
         pg.route_web_socket("wss://api.x.ai/v1/realtime**", on_ws)
         pg.goto("http://localhost:8797/lodestone-app/"); pg.wait_for_timeout(1200)
@@ -73,11 +75,11 @@ def main():
             pg.keyboard.press("Escape"); pg.wait_for_timeout(600)
             return v
         setup({})
-        check("with no choice, Live speaks as Ara", live_voice() == "ara")
+        check("with no choice, Live speaks as Eve", live_voice() == "eve")
         open_voice()
         check("the picker shows when Live is chosen", pg.is_visible("#setLiveVoice"))
         opts = pg.eval_on_selector_all("#setLiveVoice option", "os => os.map(o => [o.value, o.textContent])")
-        check("Grok Voice's voices, fetched with the xAI key", [o[0] for o in opts][1:5] == ["ara", "eve", "rex", "liora"] and X.get("voices_auth") == "Bearer " + XAI_KEY, str(opts))
+        check("Grok Voice's voices, fetched with the xAI key", [o[0] for o in opts][1:5] == ["ara", "eve", "helios", "liora"] and X.get("voices_auth") == "Bearer " + XAI_KEY, str(opts))
         check("the count is said", "4 voices" in pg.text_content("#setLiveVoiceHint"), pg.text_content("#setLiveVoiceHint"))
         pg.select_option("#setLiveVoice", "liora"); pg.wait_for_timeout(300)
         pg.click("#setLiveVoiceHear"); pg.wait_for_timeout(1500)
@@ -97,13 +99,27 @@ def main():
         close_settings()
         check("Live opens in one's own voice", live_voice() == "nlbqfwie")
         open_voice(); pg.select_option("#setLiveVoice", ""); pg.wait_for_timeout(300); close_settings()
-        check("back to the default: Ara", live_voice() == "ara")
+        check("back to the default: Eve", live_voice() == "eve")
+        # a male voice: Helios; refused by the server, Rex
+        pg.evaluate("async () => { const st = await import('./js/store.js'); const s = await st.kv.get('settings'); s.voice = Object.assign({}, s.voice, { gender: 'male' }); await st.kv.set('settings', s); }")
+        pg.reload(); pg.wait_for_selector("#main:not([hidden])", timeout=60000); pg.wait_for_timeout(1000)
+        check("a male voice: Helios", live_voice() == "helios")
+        X["refuse"] = "helios"
+        X["sent"].clear()
+        pg.evaluate("() => document.querySelector('#talkBtn').hidden = false"); pg.click("#talkBtn")
+        for _ in range(80):
+            if sum(1 for s in X["sent"] if s.get("type") == "session.update") >= 2: break
+            pg.wait_for_timeout(100)
+        ups = [s["session"].get("voice") for s in X["sent"] if s.get("type") == "session.update"]
+        pg.wait_for_timeout(500); on = pg.evaluate("!!document.querySelector('#talkbar') && !document.querySelector('#talkbar').hidden")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(600); X["refuse"] = None
+        check("Helios refused by the server: Live opens in Rex", ups == ["helios", "rex"] and on, f"{ups} on={on}")
         # French
-        setup({"lang": "fr", "liveVoice": "eve"})
+        setup({"lang": "fr", "liveVoice": "liora"})
         open_voice()
         first = pg.text_content("#setLiveVoice option[value='']")
-        check("in French", first.startswith("Ara ou Rex") and "voix, toutes multilingues" in pg.text_content("#setLiveVoiceHint") and pg.text_content("#setLiveVoiceHear").strip() == "L’écouter", f"{first} | {pg.text_content('#setLiveVoiceHint')} | {pg.text_content('#setLiveVoiceHear')}")
-        check("a kept voice is selected on opening", pg.input_value("#setLiveVoice") == "eve")
+        check("in French", first.startswith("Eve ou Helios") and "voix, toutes multilingues" in pg.text_content("#setLiveVoiceHint") and pg.text_content("#setLiveVoiceHear").strip() == "L’écouter", f"{first} | {pg.text_content('#setLiveVoiceHint')} | {pg.text_content('#setLiveVoiceHear')}")
+        check("a kept voice is selected on opening", pg.input_value("#setLiveVoice") == "liora")
         pg.locator("#setLiveVoiceRow").scroll_into_view_if_needed(); pg.wait_for_timeout(300); pg.locator("#setVoice").screenshot(path=os.path.join(ROOT, "voice.png"))
         check("no page errors", not errs, "; ".join(errs[:3]))
         b.close()

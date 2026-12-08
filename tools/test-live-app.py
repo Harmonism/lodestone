@@ -65,7 +65,7 @@ def main():
         su = next((s for s in WS["sent"] if s.get("type") == "session.update"), {}).get("session", {})
         ins = su.get("instructions", "")
         check("Lodestone's whole instructions go with it: persona, backbone, live block", "<doctrinal_backbone>" in ins and "<live_voice>" in ins and len(ins) > 40000, f"{len(ins)} chars")
-        check("Ara, server voice detection, the corpus tool", su.get("voice") == "ara" and su.get("turn_detection", {}).get("type") == "server_vad" and su.get("tools", [{}])[0].get("name") == "search_corpus")
+        check("Eve, server voice detection, the corpus tool", su.get("voice") == "eve" and su.get("turn_detection", {}).get("type") == "server_vad" and su.get("tools", [{}])[0].get("name") == "search_corpus")
         check("the microphone streams to the socket", WS.get("bin", 0) > 3, f"{WS.get('bin', 0)} frames")
         pcm = (b"\x10\x00" * 4800)
         ws.send(json.dumps({"type": "input_audio_buffer.speech_started"})); ws.send(json.dumps({"type": "input_audio_buffer.speech_stopped"}))
