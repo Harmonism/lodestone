@@ -25,6 +25,7 @@ import { normUsage } from "./sse.js";
 import * as voice from "./voice.js";
 import { Backchannel, isPresenceCheck, isQuestion, reactionMessages, readReaction } from "./backchannel.js";
 import { wavOf, isBackchannel, isEcho } from "./turn-core.js";
+import { LiveSession } from "./live.js";
 import * as learning from "./learning.js";
 import * as lifebook from "./lifebook.js";
 import { asksAboutLodestone, selfBlock } from "./selfknow.js";
@@ -6527,6 +6528,11 @@ const MODE_HINT = {
   both: "Answers are written and spoken together.",
   mirror: "When you dictate a message, the answer is spoken; when you type, it is written.",
 };
+const TALK_HINT = {
+  cascade: "Lodestone hears the end of each turn, writes it out, answers with the model chosen in Settings → Model and reads the answer aloud: every safeguard runs before a word is spoken.",
+  live: "Grok Voice hears you and answers in voice, as fluidly as ChatGPT's voice mode. Your voice itself goes to xAI, under your xAI key (about $0.08 a minute; xAI keeps data for 30 days). Each answer waits up to 1.5 seconds for your words to pass Lodestone's safeguards, and a turn they mark is answered in writing. Grok Voice has not been tested against the doctrine.",
+  needsKey: "It needs an xAI key: choose Natural voice, then paste it under A key for voice.",
+};
 async function saveVoice(patch) {
   S.settings.voice = { ...voiceSettings(), ...patch };
   await store.kv.set("settings", S.settings);
@@ -6566,6 +6572,12 @@ async function renderVoiceSettings() {
       document.createTextNode(kept.length ? "Kept for voice, encrypted on this device: " : c.conv === "openrouter" ? "The OpenRouter key Lodestone thinks with already reads aloud; a key here is only needed for another provider." : "One key can serve both: an OpenRouter key reads aloud as well as thinks. A key here is used for voice alone and kept encrypted on this device."),
       ...kept.flatMap((k, i) => [document.createTextNode(i ? ", " : ""), el("b", {}, ROUTE_LABEL[k]), document.createTextNode(" "),
         el("button", { type: "button", class: "btn ghost small", onclick: async () => { await secrets.del("voice-" + k); speaker.stop(); toast(`The ${ROUTE_LABEL[k]} key for voice is removed.`, 4000); renderVoiceSettings(); renderVoiceChip(); } }, "Remove")]));
+  }
+  // The conversation by voice: Lodestone's own pipeline, or live through Grok Voice (December 8, 2026).
+  if ($("#setTalkEngine")) {
+    const live = S.settings.talkLive === true;
+    [...$("#setTalkEngine").children].forEach(b => b.setAttribute("aria-pressed", String((b.dataset.v === "live") === live)));
+    $("#setTalkEngineHint").textContent = !live ? TALK_HINT.cascade : c.own?.xai ? TALK_HINT.live : `${TALK_HINT.live} ${TALK_HINT.needsKey}`;
   }
   const deviceOnly = !!plan;
   for (const id of ["setVoiceNameRow", "setVoiceLangNote", "setVoiceDeviceHint"]) { const e = $("#" + id); if (e) e.hidden = deviceOnly; }
@@ -7858,6 +7870,7 @@ function setTalk(label) {
 async function talkStart() {
   // One start at a time (1.13.1): a double click opened two microphones, one never closed.
   if (T.on || T.starting || D.rec || D.working || D.starting) return;
+  if (S.settings.talkLive === true) return liveStart();   // speech to speech (December 8, 2026)
   if (!window.AudioWorkletNode || !window.Worker) { toast("This browser cannot hold a conversation by voice. Dictation still works.", 7000); return; }
   T.starting = true;
   let stream;
@@ -8080,6 +8093,8 @@ async function talkSend(text, gen = T.gen) {
 function talkEnd(why = "") {
   if (!T.on) return;
   T.on = false; T.phase = "off"; T.parts = []; T.inflight = 0; T.barged = false; T.userTurn = false;
+  try { T.live?.close(); } catch {}
+  T.live = null;
   backch.stop();
   speaker.stop();   // ended, the voice stops too (1.13.1)
   clearInterval(T.tick); T.tick = null;
@@ -8092,6 +8107,149 @@ function talkEnd(why = "") {
   T.ctx = null; T.held = false;
   setTalk();
   if (why) toast(why, 5000);
+}
+
+// ─── Live: speech to speech (December 8, 2026) ───────────────────────────────
+// Chosen in Settings → Spoken replies → Conversation by voice. Grok Voice hears the practitioner and
+// answers in voice (live.js), under their own xAI key; Lodestone gives it its persona, the whole
+// backbone, what it knows of the person and the conversation so far, and the corpus through a tool.
+// Every turn's words pass the crisis gate, witness mode, the care layer and the situation notes
+// before its answer is heard (held up to live.HOLD_MS); a turn they mark ends the live conversation
+// and is answered in writing by the full pipeline. Each exchange is kept in the conversation.
+
+const LIVE_TERMS = ["Lodestone", "Harmonism", "Harmonist", "Harmonia", "Logos", "Dharma", "Wheel of Harmony", "Presence", "Jing", "Qi", "Shen", "chakra"];
+const LIVE_TOOLS = [{ name: "search_corpus", description: "Search Harmonism's corpus (the articles Lodestone draws on) for passages that treat a question. Call it before answering anything on Harmonism's doctrine, the Wheel, health practice or any subject the corpus should ground.",
+  parameters: { type: "object", properties: { query: { type: "string", description: "What to look for, in a few words, in English." } }, required: ["query"] } }];
+const LIVE_BLOCK = `<live_voice>
+This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When what they ask touches Harmonism's doctrine, the Wheel, health practice or anything the corpus should ground, call search_corpus first, saying a brief natural word while you look ("let me look…"), then answer from what it returns in your own words, never reading it out. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
+</live_voice>`;
+
+function liveInstructions() {
+  const base = S.engine?.tier ? windowFor(S.engine.tier) : { ctx: 131072, maxTokens: 4000, rag: {} };
+  const tier = { ...base, backbone: "full" };
+  const lang = S.lastLang || dictCode() || "en";
+  const hist = S.history.filter(m => !m.meta?.notice && !m.meta?.crisis && typeof m.content === "string" && m.content.trim());
+  const recent = hist.slice(-12).map(m => `${m.role === "user" ? "They" : "You"}: ${leaveOut(String(m.content).replace(/\s+/g, " ").slice(0, 600))}`).join("\n");
+  return buildSystem({ tier, runtime: S.pack.runtime, where: "api.x.ai (Grok Voice, live)", device: !DESKTOP && isHandheld() ? "device" : "computer",
+    person: { profile: S.profile, wheel: S.wheel, practices: S.practices, assessment: S.assessment, learned: learning.learnedLines(S.learned) },
+    turn: { times: S.history, summary: leaveOut(summaryBlock(threadSummary(S.thread, S.history)?.text)), length: lengthBlock(), prefs: firstRun.prefsBlock(S.settings, { hasProfile: !!S.assessment }), lang,
+      spoken: LIVE_BLOCK + (recent ? `\n\n<recent_conversation>\nThe conversation so far, most recent last:\n${recent}\n</recent_conversation>` : "") } });
+}
+
+async function liveStart() {
+  if (T.on || T.starting) return;
+  if (!window.AudioWorkletNode || !window.WebSocket) { toast("This browser cannot hold a live conversation. Dictation still works.", 7000); return; }
+  const key = await secrets.get("voice-xai").catch(() => null);
+  if (!key) { toast("Live needs an xAI key: Settings → Spoken replies → Natural voice → A key for voice.", 8000); return; }
+  if (!S.pack?.runtime) { toast("The corpus is still loading. Try again in a moment.", 5000); return; }
+  T.starting = true;
+  let stream;
+  try {
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { toast(e?.name === "NotAllowedError" ? "The microphone is not allowed for Lodestone." : `The microphone could not be opened: ${e.message || e}`, 7000); return; }
+    primeSpeech();
+    T.stream = stream; T.on = true; T.phase = "starting"; T.live = null; setTalk("Connecting to Grok…");
+    try {
+      T.ctx = new AudioContext(); T.ctx.resume?.().catch(() => {});
+      if (!S.thread) { S.thread = await store.threads.create("Conversation by voice"); S.convCount = (S.convCount || 0) + 1; }
+      const sess = new LiveSession(ev => liveEvent(sess, ev));
+      T.live = sess;
+      await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(), voice: voiceSettings().gender === "male" ? "rex" : "ara",
+        lang: dictCode(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
+    } catch (e) { const on = T.on; talkEnd(); if (on) toast(`Live could not start: ${e.message || e}`, 8000); return; }
+  } finally { T.starting = false; }
+  if (!T.on) return;
+  T.idleAt = Date.now();
+  toast("Live: speak when you are ready. Esc or End stops it.", 4500);
+  T.tick = setInterval(liveTick, 500);
+}
+
+function liveTick() {
+  if (!T.on || !T.live) return;
+  $("#talkMeter")?.style.setProperty("--lvl", Math.min(1, Math.max(0.04, (T.level || 0) * 8)).toFixed(3));
+  if (T.phase === "listening" && Date.now() - T.idleAt > TALK_IDLE_MS) talkEnd("The live conversation ended after two minutes of silence.");
+}
+
+function liveEvent(sess, ev) {
+  if (!T.on || T.live !== sess) return;
+  switch (ev.type) {
+    case "ready": T.phase = "listening"; setTalk("Listening: speak when you are ready"); break;
+    case "level": T.level = ev.level; break;
+    case "phase":
+      T.phase = ev.phase === "speaking" ? "speaking" : ev.phase === "thinking" ? "answering" : "listening";
+      if (ev.phase === "hearing") T.idleAt = Date.now();
+      setTalk(ev.phase === "speaking" ? "Lodestone is speaking: speak to interrupt" : ev.phase === "thinking" ? "Lodestone is answering…" : ev.phase === "hearing" ? "Listening…" : "Listening: speak when you are ready");
+      if (ev.phase === "listening") T.idleAt = Date.now();
+      break;
+    case "heard": liveHeard(sess, ev.text); break;
+    case "said": liveSaid(sess, ev.text, ev.status); break;
+    case "tool": liveTool(sess, ev); break;
+    case "note": logDiag("live", ev.message); break;
+    case "error": logDiag("live", ev.message); talkEnd(`The live conversation stopped: ${ev.message}`); break;
+    case "closed": if (T.on && T.live === sess) talkEnd("The live conversation ended."); break;
+  }
+}
+
+/** A turn's words: checked before its answer is heard. A turn the safeguards mark is answered in writing. */
+async function liveHeard(sess, text) {
+  if (!text) { sess.release(); return; }
+  const lang = detectLang(text, S.settings.lang || "auto"), rt = S.pack?.runtime || {};
+  const crisis = detectCrisis(text, lang, rt.crisis), witness = detectWitness(text, lang, rt.witness);
+  const care = crisis ? null : await careCheck(text, S.retriever?.embedQuery || null).catch(() => null);
+  const situation = situationNotes({ text, history: S.history });
+  if (T.live !== sess) return;
+  if (crisis || witness || replyGuard.guarded({ care, situation })) {
+    sess.drop();
+    talkEnd("This needs a written answer: the live conversation has paused. Please read what Lodestone writes.");
+    S.dictated = true;
+    await send(text);   // the full pipeline: the gate, the care layer, the check before it is shown
+    return;
+  }
+  sess.release();
+  S.lastLang = lang;
+  await liveKeep("user", text);
+}
+
+/** What Lodestone said in one answer, kept; the care line or the emergency number shown when the answer calls for it. */
+async function liveSaid(sess, text, status) {
+  if (T.live !== sess || !text) return;
+  const am = await liveKeep("assistant", text, status === "completed" ? {} : { stopped: true });
+  const said = presence.replyCalls(text);
+  const turn = { lang: S.lastLang || "en", ...(said === "care" ? { careMarked: true } : said === "emergency" ? { emergencyMarked: true } : {}) };
+  const thread = S.thread;
+  if (thread && am) await addNotices(turn, thread.id, n => { if (S.thread?.id === thread.id) { S.history.push(n); $("#chat").insertBefore(msgNode(n), $("#chat .tail-space")); } });
+  if (said && T.on) talkEnd("Lodestone has put a line on screen: please read it.");
+}
+
+async function liveKeep(role, content, meta = {}) {
+  const thread = S.thread; if (!thread) return null;
+  const m = { threadId: thread.id, role, content, meta: { live: true, ...(role === "assistant" ? { model: "Grok Voice · x.ai (live)", modelLabel: "Grok Voice (live)" } : {}), ...meta } };
+  m.id = await store.messages.add(m);
+  if (S.thread?.id === thread.id) {
+    S.history.push(m);
+    const chat = $("#chat"); if (chat.querySelector(".empty")) chat.innerHTML = "";
+    chat.insertBefore(msgNode(m), chat.querySelector(".tail-space"));
+    followChat();
+  }
+  thread.updated = Date.now(); await store.threads.put(thread).catch(() => {});
+  if (role === "user") recallAdd(m);
+  syncSoon(5000);
+  return m;
+}
+
+/** The corpus, searched on this device for the live model. */
+async function liveTool(sess, ev) {
+  let out = "Nothing in the corpus treats this closely.";
+  if (ev.name === "search_corpus") {
+    try {
+      const q = String(ev.args?.query || "").slice(0, 500);
+      const rag = (S.engine?.tier ? windowFor(S.engine.tier) : null)?.rag || {};
+      const { hits, none } = await S.retriever.retrieve(q, { ...rag });
+      const f = none ? "" : S.retriever.format(hits);
+      if (f) out = f.slice(0, 9000);
+    } catch (e) { logDiag("live", `search: ${e?.message || e}`); }
+  }
+  if (T.live === sess) sess.toolResult(ev.callId, out);
 }
 
 /** The speech model is downloaded once, on first use, with the practitioner's leave. */
@@ -8392,6 +8550,7 @@ function bindChrome() {
   for (const menu of document.querySelectorAll(".composer .model-menu")) new MutationObserver(() => { if (!menu.hidden) fitMenu(menu); }).observe(menu, { attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("click", e => { if (!e.target.closest("#voiceWrap")) { $("#voiceMenu").hidden = true; $("#voiceChip").setAttribute("aria-expanded", "false"); } });
   $("#setVoiceMode").onclick = e => { const k = e.target.closest("button")?.dataset.v; if (k && !e.target.closest("button").disabled) saveVoice({ mode: k }); };
+  if ($("#setTalkEngine")) $("#setTalkEngine").onclick = async e => { const v = e.target.closest("button")?.dataset.v; if (!v) return; if (T.on) talkEnd(); S.settings.talkLive = v === "live"; await store.kv.set("settings", S.settings); renderVoiceSettings(); };
   $("#setVoiceGender").onclick = e => { const k = e.target.closest("button")?.dataset.v; if (k) saveVoice({ gender: k }); };
   $("#setVoiceRate").onchange = e => saveVoice({ rate: Number(e.target.value) || 1 });
   $("#setVoiceName").onchange = e => { const v = voiceSettings(); saveVoice({ names: { ...(v.names || {}), [e.target.dataset.lang]: e.target.value } }); };
