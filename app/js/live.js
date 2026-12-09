@@ -145,7 +145,7 @@ export class LiveSession {
     await ctx.audioWorklet.addModule(new URL("./turn-worklet.js", import.meta.url));
     this.node = new AudioWorkletNode(ctx, "turn-tap");
     this.sink = ctx.createGain(); this.sink.gain.value = 0;
-    ctx.createMediaStreamSource(stream).connect(this.node); this.node.connect(this.sink).connect(ctx.destination);
+    this.src = ctx.createMediaStreamSource(stream); this.src.connect(this.node); this.node.connect(this.sink).connect(ctx.destination);
     const ch = new MessageChannel();
     this.node.port.postMessage({ port: ch.port1 }, [ch.port1]);
     let lv = 0, n = 0;
@@ -166,10 +166,12 @@ export class LiveSession {
     if (data instanceof ArrayBuffer) { this.audio(fromPcm16(data)); return; }
     let ev; try { ev = JSON.parse(data); } catch { return; }
     switch (ev.type) {
-      case "session.updated": this.onConfigured?.(); this.onConfigured = null; break;
+      case "session.updated": this.onConfigured?.(); this.onConfigured = null; this.updating = false; break;
       case "error": {
         const m = ev.error?.message || ev.error?.type || "xAI reported an error.";
         if (this.onConfigured) { this.onRefused?.(new Error(m)); this.onConfigured = null; }
+        // New instructions refused mid-conversation: the conversation goes on under the ones it has.
+        else if (this.updating) { this.updating = false; this.onEvent({ type: "note", message: `instructions not updated: ${m}` }); }
         // Stopping an answer already over, or trimming one already gone, is not worth a word to the practitioner.
         else if (/cancel|no active response|truncat|not found/i.test(m)) this.onEvent({ type: "note", message: m });
         else this.onEvent({ type: "error", message: m });
@@ -286,12 +288,17 @@ export class LiveSession {
     // A new response cannot start while the one that called the tool is still open: it starts when that one is done.
     if (this.inResponse) this.createAfter = true; else this.send({ type: "response.create" });
   }
+  /** Another microphone stream in place of the first (one that gave no sound). */
+  useStream(stream) { if (this.closed || !this.ctx || !this.node) return; try { this.src?.disconnect(); } catch {} this.src = this.ctx.createMediaStreamSource(stream); this.src.connect(this.node); }
+  /** New instructions mid-conversation (a change of language); the rest of the session is left as it is. */
+  update(instructions) { if (this.closed || !instructions) return; this.updating = true; this.send({ type: "session.update", session: { instructions } }); }
   close() {
     if (this.closed) return;
     this.flush("cancelled", true);
     this.closed = true;
     clearTimeout(this.holdT); this.stopAudio();
     try { this.port?.close(); } catch {}
+    try { this.src?.disconnect(); } catch {}
     try { this.node?.disconnect(); } catch {}
     try { this.ws?.close(1000, "ended"); } catch {}
   }
