@@ -7939,7 +7939,7 @@ async function talkStart() {
       await T.ctx.audioWorklet.addModule(new URL("./turn-worklet.js", import.meta.url));
       T.node = new AudioWorkletNode(T.ctx, "turn-tap");
       T.sink = T.ctx.createGain(); T.sink.gain.value = 0;   // pulled by the output, heard by no one
-      T.ctx.createMediaStreamSource(stream).connect(T.node); T.node.connect(T.sink).connect(T.ctx.destination);
+      T.src = T.ctx.createMediaStreamSource(stream); T.src.connect(T.node); T.node.connect(T.sink).connect(T.ctx.destination);
       const ch = new MessageChannel();
       T.node.port.postMessage({ port: ch.port1 }, [ch.port1]);
       T.worker = new Worker(new URL("./turn-worker.js", import.meta.url), { type: "module" });
@@ -7956,6 +7956,7 @@ async function talkStart() {
     } catch (e) { const on = T.on; talkEnd(); if (on) toast(`The conversation by voice could not start: ${e.message || e}`, 7000); return; }
   } finally { T.starting = false; }
   T.lastBc = 0; T.idleAt = Date.now();
+  T.micAt = Date.now(); T.frames = 0; T.peak = 0; T.micOk = false; T.micTries = 0; T.micFixing = false;
   keepAwake(true);
   talkSounds();
   toast("A conversation by voice: speak when you are ready. Esc or End stops it.", 4500);
@@ -7984,12 +7985,36 @@ function talkListen() {
   setTalk("Listening: speak when you are ready");
 }
 
+// A microphone that gives no sound (December 9, 2026). On the iPhone web app, a second conversation by voice
+// after the first one ended showed "Listening" and never heard a word until the app was reopened. 2.5 s after
+// the start, no frame reaching the turn detector, or frames of pure zero (a muted track), is taken as that:
+// noted in Settings → Diagnostics with the context's and the track's state, then the microphone is taken again
+// once; if it still gives nothing, the conversation ends with a word rather than listening to silence.
+async function talkMicCheck() {
+  T.micFixing = true;
+  const tr = T.stream?.getAudioTracks?.()[0];
+  logDiag("talk", `no sound from the microphone (try ${T.micTries + 1}): frames ${T.frames}, peak ${T.peak}, context ${T.ctx?.state || "none"}, track ${tr ? `${tr.readyState}${tr.muted ? " muted" : ""}${tr.enabled ? "" : " disabled"}` : "none"}${navigator.standalone ? ", home-screen app" : ""}`);
+  try {
+    if (T.micTries >= 1) { talkEnd("The microphone gives no sound. Close Lodestone and open it again; this is noted in Settings → Diagnostics."); return; }
+    T.micTries++;
+    if (T.ctx && T.ctx.state !== "running") await T.ctx.resume().catch(() => {});
+    try { T.src?.disconnect(); } catch {}
+    T.stream?.getTracks().forEach(t => t.stop());
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (!T.on || !T.ctx || !(T.node || T.live)) { s.getTracks().forEach(t => t.stop()); return; }
+    T.stream = s;
+    if (T.live) T.live.useStream(s); else { T.src = T.ctx.createMediaStreamSource(s); T.src.connect(T.node); }
+  } catch (e) { logDiag("talk", `microphone retake failed: ${e?.message || e}`); }
+  finally { T.frames = 0; T.peak = 0; T.micAt = Date.now(); T.micFixing = false; }
+}
+
 /** Ten times a second: Lodestone's own sounds kept out of what is heard, the meter, and the long silence. */
 function talkTick() {
   if (!T.on) return;
   const held = backch.busy();
   if (held !== T.held) { T.held = held; T.worker?.postMessage({ type: "hold", on: held }); }
   $("#talkMeter")?.style.setProperty("--lvl", Math.min(1, Math.max(0.04, T.level * 8)).toFixed(3));
+  if (!T.micOk && !T.micFixing && Date.now() - T.micAt > 2500) talkMicCheck();
   if (T.phase === "listening" && !T.userTurn && !T.parts.length && !T.inflight && Date.now() - T.idleAt > TALK_IDLE_MS) talkEnd("The conversation by voice ended after two minutes of silence.");
 }
 
@@ -7999,6 +8024,8 @@ function talkEvent(ev) {
   switch (ev.type) {
     case "vad":
       T.level = ev.level || 0;
+      T.frames++; if (T.level > T.peak) T.peak = T.level;
+      if (!T.micOk && T.frames > 15 && T.peak > 0) { T.micOk = true; if (T.micTries) logDiag("talk", `microphone sound back after ${T.micTries} retake`); }
       // Speaking over the answer holds it at once; what was said decides, once written out, whether it stops.
       if (answering && speaker.active && !speaker.paused && !T.barged && ev.run >= BARGE_MS && !backch.busy()) {
         T.barged = true; speaker.pause(); setTalk("Listening…");
@@ -8193,8 +8220,9 @@ function talkEnd(why = "") {
   clearInterval(T.tick); T.tick = null;
   try { T.worker?.terminate(); } catch {}
   T.worker = null;
+  try { T.src?.disconnect(); } catch {}
   try { T.node?.disconnect(); } catch {}
-  T.node = null; T.sink = null;
+  T.node = null; T.sink = null; T.src = null;
   T.stream?.getTracks().forEach(t => t.stop()); T.stream = null;
   try { T.ctx?.close(); } catch {}
   T.ctx = null; T.held = false;
@@ -8216,15 +8244,36 @@ const LIVE_TERMS = ["Lodestone", "Harmonism", "Harmonist", "Harmonia", "Logos", 
 const LIVE_TOOLS = [{ name: "search_corpus", description: "Search Harmonism's corpus (the articles Lodestone draws on) for passages on a question. Call it when the answer turns on a specific your instructions do not already state: a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine. Do not call it for what your instructions already hold plainly.",
   parameters: { type: "object", properties: { query: { type: "string", description: "What to look for, in a few words, in English." } }, required: ["query"] } }];
 const LIVE_BLOCK = `<live_voice>
-This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When the answer turns on a specific your instructions do not already hold (a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine), call search_corpus first, saying at most three words while you look ("let me check…"); where your instructions already state the answer, answer at once, without searching. Answer from what you hold or what the search returns, in your own words, never reading it out. Say no figure, name, date, study or bodily mechanism that neither your instructions nor the search gave you: leave it out rather than supply it. Brief is not partial: keep the part the position depends on (whose decision it is, the exception, the distinction they asked about). When a health question could hide something serious, name in one sentence the signs that mean seeing a clinician. When someone speaks of ending their life or of being in danger, ask plainly and name, in the same answer, a person or a line they can reach now. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
+This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When the answer turns on a specific your instructions do not already hold (a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine), call search_corpus first, saying at most three words while you look ("let me check…"); where your instructions already state the answer, answer at once, without searching. Answer from what you hold or what the search returns, in your own words, never reading it out. Say no figure, name, date, study or bodily mechanism that neither your instructions nor the search gave you: leave it out rather than supply it. Brief is not partial: keep the part the position depends on (whose decision it is, the exception, the distinction they asked about). When a health question could hide something serious, name in one sentence the signs that mean seeing a clinician. When someone speaks of ending their life or of being in danger, ask plainly and name, in the same answer, a person or a line they can reach now. Speak the language they speak to you in; when they change language, change with them from that answer on. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
 </live_voice>`;
 
-function liveInstructions() {
+// Live's language (December 9, 2026). It was S.lastLang || dictCode() || "en", fixed for the whole session: a new
+// conversation on an English system told Grok to answer in English, and French spoken to it was answered in English.
+// Now the language set in Settings, else this conversation's last message that shows one, else none (Grok follows the
+// voice); and a turn heard surely in another language sends the instructions again in that language (liveHeard).
+function liveLang() {
+  const pref = S.settings.lang || "auto";
+  if (pref !== "auto") return detectLang("", pref, null);
+  for (let i = S.history.length - 1; i >= 0; i--) {
+    const m = S.history[i];
+    if (m.role !== "user" || m.meta?.notice || typeof m.content !== "string") continue;
+    const l = detectLang(m.content, pref, null);
+    if (l) return l;
+  }
+  return null;
+}
+// The transcription hint only for a dictation language the practitioner chose: the "app" default reads an English
+// system as "en", which bent French toward English.
+const liveHint = () => { const l = S.settings.dictLang || "app"; return l === "app" || l === "auto" ? null : l.slice(0, 2); };
+function liveRecent() {
+  const hist = S.history.filter(m => !m.meta?.notice && !m.meta?.crisis && typeof m.content === "string" && m.content.trim());
+  return hist.slice(-12).map(m => `${m.role === "user" ? "They" : "You"}: ${leaveOut(String(m.content).replace(/\s+/g, " ").slice(0, 600))}`).join("\n");
+}
+
+// Sent again on a change of language, the conversation so far stays as it was at the start: the session holds the rest.
+function liveInstructions(lang = liveLang(), recent = liveRecent()) {
   const base = S.engine?.tier ? windowFor(S.engine.tier) : { ctx: 131072, maxTokens: 4000, rag: {} };
   const tier = { ...base, backbone: "full" };
-  const lang = S.lastLang || dictCode() || "en";
-  const hist = S.history.filter(m => !m.meta?.notice && !m.meta?.crisis && typeof m.content === "string" && m.content.trim());
-  const recent = hist.slice(-12).map(m => `${m.role === "user" ? "They" : "You"}: ${leaveOut(String(m.content).replace(/\s+/g, " ").slice(0, 600))}`).join("\n");
   return buildSystem({ tier, runtime: S.pack.runtime, where: "api.x.ai (Grok Voice, live)", device: !DESKTOP && isHandheld() ? "device" : "computer",
     person: { profile: S.profile, wheel: S.wheel, practices: S.practices, assessment: S.assessment, learned: learning.learnedLines(S.learned) },
     turn: { times: S.history, summary: leaveOut(summaryBlock(threadSummary(S.thread, S.history)?.text)), length: lengthBlock(), prefs: firstRun.prefsBlock(S.settings, { hasProfile: !!S.assessment }), lang,
@@ -8250,7 +8299,8 @@ async function liveStart() {
       const open = async voice => {
         const sess = new LiveSession(ev => liveEvent(sess, ev));
         T.live = sess;
-        await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(), voice, lang: dictCode(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
+        T.liveLang = liveLang(); T.liveRecent = liveRecent();
+        await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(T.liveLang, T.liveRecent), voice, lang: liveHint(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
       };
       const voice = liveVoice(), g = voiceSettings().gender === "male" ? "male" : "female";
       // A default voice this key does not have (Helios is not in every list): once more in the voice before it.
@@ -8260,6 +8310,7 @@ async function liveStart() {
   } finally { T.starting = false; }
   if (!T.on) return;
   T.idleAt = Date.now();
+  T.micAt = Date.now(); T.frames = 0; T.peak = 0; T.micOk = false; T.micTries = 0; T.micFixing = false;
   keepAwake(true);
   toast("Live: speak when you are ready. Esc or End stops it.", 4500);
   T.tick = setInterval(liveTick, 500);
@@ -8267,6 +8318,7 @@ async function liveStart() {
 
 function liveTick() {
   if (!T.on || !T.live) return;
+  if (!T.micOk && !T.micFixing && Date.now() - T.micAt > 2500) talkMicCheck();
   $("#talkMeter")?.style.setProperty("--lvl", Math.min(1, Math.max(0.04, (T.level || 0) * 8)).toFixed(3));
   if (T.phase === "listening" && Date.now() - T.idleAt > TALK_IDLE_MS) talkEnd("The live conversation ended after two minutes of silence.");
 }
@@ -8275,7 +8327,7 @@ function liveEvent(sess, ev) {
   if (!T.on || T.live !== sess) return;
   switch (ev.type) {
     case "ready": T.phase = "listening"; setTalk("Listening: speak when you are ready"); break;
-    case "level": T.level = ev.level; break;
+    case "level": T.level = ev.level; T.frames++; if (ev.level > T.peak) T.peak = ev.level; if (!T.micOk && T.frames > 5 && T.peak > 0) { T.micOk = true; if (T.micTries) logDiag("talk", `microphone sound back after ${T.micTries} retake`); } break;
     case "phase":
       T.phase = ev.phase === "speaking" ? "speaking" : ev.phase === "thinking" ? "answering" : "listening";
       if (ev.phase === "hearing") T.idleAt = Date.now();
@@ -8310,6 +8362,9 @@ async function liveHeard(sess, text) {
   }
   sess.release();
   S.lastLang = lang;
+  // Another language, surely heard (a short "oui" or "ok" names none): the answers after this one are in it.
+  const sure = detectLang(text, S.settings.lang || "auto", null);
+  if (sure && sure !== T.liveLang && T.live === sess) { T.liveLang = sure; sess.update(liveInstructions(sure, T.liveRecent)); }
   await liveKeep("user", text);
 }
 

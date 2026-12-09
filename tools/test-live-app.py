@@ -67,7 +67,10 @@ def main():
         su = next((s for s in WS["sent"] if s.get("type") == "session.update"), {}).get("session", {})
         ins = su.get("instructions", "")
         check("Lodestone's whole instructions go with it: persona, backbone, live block", "<doctrinal_backbone>" in ins and "<live_voice>" in ins and len(ins) > 40000, f"{len(ins)} chars")
+        check("a new conversation names no reply language and sends no transcription hint: Grok follows the voice", "<reply_language>" not in ins and "language_hint" not in su.get("audio", {}).get("input", {}).get("transcription", {}))
         check("Eve, server voice detection, the corpus tool", su.get("voice") == "eve" and su.get("turn_detection", {}).get("type") == "server_vad" and su.get("tools", [{}])[0].get("name") == "search_corpus")
+        pg.wait_for_timeout(2000)
+        check("a microphone that gives sound is not taken for a silent one", "no sound from the microphone" not in pg.evaluate("Object.keys(localStorage).filter(k => /diag/i.test(k)).map(k => localStorage.getItem(k)).join(' ')"))
         check("the microphone streams to the socket", WS.get("bin", 0) > 3, f"{WS.get('bin', 0)} frames")
         pcm = (b"\x10\x00" * 4800)
         ws.send(json.dumps({"type": "input_audio_buffer.speech_started"})); ws.send(json.dumps({"type": "input_audio_buffer.speech_stopped"}))
@@ -79,6 +82,17 @@ def main():
         pg.wait_for_timeout(1500)
         texts = pg.eval_on_selector_all(".msg .body", "b => b.map(x => x.textContent.trim())")
         check("the turn and its answer are kept in the conversation", "Are you there?" in texts and "Yes, I'm here." in texts, str(texts[-3:]))
+        # spoken to in French: the instructions are sent again, in French, and the session goes on
+        n = len(WS["sent"])
+        ws.send(json.dumps({"type": "conversation.item.input_audio_transcription.completed", "transcript": "Est-ce que tu peux me parler de la respiration le matin ?", "item_id": "u0"}))
+        pg.wait_for_timeout(1500)
+        ups = [s for s in WS["sent"][n:] if s.get("type") == "session.update"]
+        fr = ups[-1]["session"] if ups else {}
+        check("a turn in French sends the instructions again, in French, and only them", fr and list(fr) == ["instructions"] and "<reply_language>The practitioner writes in French" in fr["instructions"] and "<native_prose>" in fr["instructions"] and pg.evaluate("!document.querySelector('#talkbar').hidden"), str([list(u["session"]) for u in ups]))
+        n = len(WS["sent"])
+        ws.send(json.dumps({"type": "conversation.item.input_audio_transcription.completed", "transcript": "oui", "item_id": "u0b"}))
+        pg.wait_for_timeout(1000)
+        check("a word that names no language changes nothing", not any(s.get("type") == "session.update" for s in WS["sent"][n:]))
         # the corpus tool
         n = len(WS["sent"])
         ws.send(json.dumps({"type": "response.function_call_arguments.done", "name": "search_corpus", "arguments": json.dumps({"query": "Logos"}), "call_id": "c1"}))
