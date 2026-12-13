@@ -1340,5 +1340,10 @@ export const FR = {
  "AllModels · the same models with their refusals removed": "AllModels · les mêmes modèles, leurs refus retirés",
  "Your key": "Votre clé",
  "Make a key at AllModels": "Créez une clé chez AllModels",
- ". The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.": ". La clé va à son propre service et nulle part ailleurs, et reste chiffrée sur cet appareil ; si vous choisissez de la synchroniser, elle voyage chiffrée sous votre phrase de synchronisation. Harmonia ne la voit jamais."
+ ". The key goes to its own service and nowhere else, and stays on this device, encrypted; if you choose to sync it, it travels encrypted under your sync passphrase. Harmonia never sees it.": ". La clé va à son propre service et nulle part ailleurs, et reste chiffrée sur cet appareil ; si vous choisissez de la synchroniser, elle voyage chiffrée sous votre phrase de synchronisation. Harmonia ne la voit jamais.",
+ // The sitting (December 13, 2026).
+ "A new conversation by voice opens as a sitting": "Une nouvelle conversation à voix haute s'ouvre en séance",
+ "The sitting teaches": "La séance enseigne",
+ "A sitting: Lodestone begins. Esc or End stops it.": "Une séance : Lodestone commence. Échap ou Fin l'arrête.",
+ "The sitting is over.": "La séance est terminée.",
 };

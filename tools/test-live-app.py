@@ -52,7 +52,7 @@ def main():
         pg.goto("http://localhost:8794/lodestone-app/"); pg.wait_for_timeout(1200)
         pg.evaluate("""async ([k, x]) => { const ph = await import('./js/phone.js'), st = await import('./js/store.js'), cp = await import('./js/corpus.js');
           await ph.secrets.set('openrouter', k); await ph.secrets.set('voice-xai', x);
-          await st.kv.set('settings', { firstRun: { v: 1, at: Date.now(), path: 'recommended' }, tier: 'openrouter', semantic: false, talkLive: true, remote: { tier: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1017' } });
+          await st.kv.set('settings', { firstRun: { v: 1, at: Date.now(), path: 'recommended' }, tier: 'openrouter', semantic: false, talkLive: true, sittings: false, remote: { tier: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1017' } });
           await cp.install({ semantic: false }); }""", [OR_KEY, XAI_KEY])
         pg.reload(); pg.wait_for_selector("#main:not([hidden])", timeout=60000); pg.wait_for_timeout(1500)
         pg.evaluate("() => document.querySelector('#talkBtn').hidden = false")

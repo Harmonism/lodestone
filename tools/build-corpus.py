@@ -226,6 +226,24 @@ def url_for(relpath: str) -> str:
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
+
+# The sitting's curriculum (December 13, 2026): the Living Book's volumes and chapters, in the library's
+# order, read from harmonia-astro/scripts/generate-book.py (BOOKS, a literal) without importing it, and
+# written beside the app as js/curriculum-data.js. A chapter the pack does not carry is left out.
+def write_curriculum(astro: Path, article_paths, dest: Path):
+    import ast
+    src = (astro / "scripts" / "generate-book.py").read_text(encoding="utf-8")
+    books = next(ast.literal_eval(n.value) for n in ast.parse(src).body
+                 if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "BOOKS")
+    have, out = set(article_paths), []
+    for slug, b in books.items():
+        chs = ([b["intro_chapter"]] if b.get("intro_chapter") else []) + [c for part in b.get("parts", []) for c in part["chapters"]] + list(b.get("chapters", []))
+        chs = [{"file": c["file"], "title": c["title"]} for c in chs if c["file"] in have]
+        if chs: out.append({"slug": slug, "title": b["title"], "chapters": chs})
+    dest.write_text("// curriculum-data.js — written by tools/build-corpus.py from harmonia-astro/scripts/generate-book.py (BOOKS). Do not edit by hand.\n"
+                    "export const CURRICULUM = " + json.dumps(out, ensure_ascii=False, indent=0) + ";\n", encoding="utf-8")
+    return sum(len(b["chapters"]) for b in out)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--vault", default=str(ROOT.parent / "Harmonia"))
@@ -339,6 +357,8 @@ def main():
         "witness": witness_patterns,
     }
     (out / "runtime.json").write_text(json.dumps(runtime, ensure_ascii=False), encoding="utf-8")
+    n_ch = write_curriculum(astro, [a["p"] for a in articles], ROOT / "app" / "js" / "curriculum-data.js")
+    print(f"curriculum: {n_ch} chapters → app/js/curriculum-data.js")
 
     with (out / "exclusions.txt").open("w", encoding="utf-8") as fh:
         fh.write(f"# Lodestone pack {built} — {len(excluded)} files excluded\n")

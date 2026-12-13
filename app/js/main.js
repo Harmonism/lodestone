@@ -30,6 +30,7 @@ import * as learning from "./learning.js";
 import * as lifebook from "./lifebook.js";
 import { asksAboutLodestone, selfBlock } from "./selfknow.js";
 import * as canon from "./canon.js";
+import * as sitting from "./sitting.js";
 import * as outreach from "./outreach.js";
 import { webFolders, foldersSupported } from "./folders-web.js";
 import { isHPCode, parseHP, decodeHP } from "./hp.js";
@@ -4979,6 +4980,7 @@ const emptyLearned = () => ({ summary: "", summaryEdited: false, wheel: {}, cont
 async function loadPathState() {
   S.learned = { ...emptyLearned(), ...((await store.kv.get("learned")) || {}) };
   S.reading = (await store.kv.get("reading")) || canon.emptyState();
+  S.course = { ...sitting.emptySitting(), ...((await store.kv.get("course")) || {}) };
   S.outreachState = (await store.kv.get("outreach")) || { sentLog: [] };
 }
 async function saveLearned() { S.learned.updatedAt = Date.now(); await store.kv.set("learned", S.learned); syncSoon(); }
@@ -6631,6 +6633,7 @@ async function renderVoiceSettings() {
     [...$("#setTalkEngine").children].forEach(b => b.setAttribute("aria-pressed", String((b.dataset.v === "live") === live)));
     $("#setTalkEngineHint").textContent = !live ? TALK_HINT.cascade : c.own?.xai ? TALK_HINT.live : `${TALK_HINT.live} ${TALK_HINT.needsKey}`;
     renderLiveVoice(live && !!c.own?.xai);
+    renderSitting(live && !!c.own?.xai);
   }
   const deviceOnly = !!plan;
   for (const id of ["setVoiceNameRow", "setVoiceLangNote", "setVoiceDeviceHint"]) { const e = $("#" + id); if (e) e.hidden = deviceOnly; }
@@ -8210,6 +8213,7 @@ document.addEventListener("visibilitychange", () => {
 
 function talkEnd(why = "") {
   if (!T.on) return;
+  if (T.sitting) { const st = T.sitting; T.sitting = null; sittingFinish(st); }
   try { T.live?.flush("cancelled", true); } catch {}   // the answer playing is kept as far as it was heard
   T.liveAwait?.done(); T.liveAwait = null;
   T.on = false; T.phase = "off"; T.parts = []; T.inflight = 0; T.barged = false; T.userTurn = false;
@@ -8277,7 +8281,7 @@ function liveInstructions(lang = liveLang(), recent = liveRecent()) {
   return buildSystem({ tier, runtime: S.pack.runtime, where: "api.x.ai (Grok Voice, live)", device: !DESKTOP && isHandheld() ? "device" : "computer",
     person: { profile: S.profile, wheel: S.wheel, practices: S.practices, assessment: S.assessment, learned: learning.learnedLines(S.learned) },
     turn: { times: S.history, summary: leaveOut(summaryBlock(threadSummary(S.thread, S.history)?.text)), length: lengthBlock(), prefs: firstRun.prefsBlock(S.settings, { hasProfile: !!S.assessment }), lang,
-      spoken: LIVE_BLOCK + (recent ? `\n\n<recent_conversation>\nThe conversation so far, most recent last:\n${recent}\n</recent_conversation>` : "") } });
+      spoken: T.sitting?.block || LIVE_BLOCK + (recent ? `\n\n<recent_conversation>\nThe conversation so far, most recent last:\n${recent}\n</recent_conversation>` : "") } });
 }
 
 async function liveStart() {
@@ -8295,12 +8299,14 @@ async function liveStart() {
     T.stream = stream; T.on = true; T.phase = "starting"; T.live = null; setTalk("Connecting to Grok…");
     try {
       T.ctx = new AudioContext(); T.ctx.resume?.().catch(() => {});
-      if (!S.thread) { S.thread = await store.threads.create("Conversation by voice"); S.convCount = (S.convCount || 0) + 1; }
+      // A new conversation opened by voice is a sitting (December 13, 2026): Lodestone speaks first, and teaches.
+      T.sitting = sittingOn() && !S.history.some(m => !m.meta?.notice) ? sittingBegin() : null;
+      if (!S.thread) { S.thread = await store.threads.create(T.sitting ? sittingTitle() : "Conversation by voice"); S.convCount = (S.convCount || 0) + 1; }
       const open = async voice => {
         const sess = new LiveSession(ev => liveEvent(sess, ev));
         T.live = sess;
-        T.liveLang = liveLang(); T.liveRecent = liveRecent();
-        await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(T.liveLang, T.liveRecent), voice, lang: liveHint(), tools: LIVE_TOOLS, keyterms: LIVE_TERMS });
+        T.liveLang = liveLang() || (T.sitting ? T.sitting.lang : null); T.liveRecent = liveRecent();
+        await sess.start({ key, stream, ctx: T.ctx, instructions: liveInstructions(T.liveLang, T.liveRecent), voice, lang: liveHint(), tools: T.sitting ? [...LIVE_TOOLS, ...sitting.TOOLS] : LIVE_TOOLS, keyterms: LIVE_TERMS });
       };
       const voice = liveVoice(), g = voiceSettings().gender === "male" ? "male" : "female";
       // A default voice this key does not have (Helios is not in every list): once more in the voice before it.
@@ -8312,13 +8318,16 @@ async function liveStart() {
   T.idleAt = Date.now();
   T.micAt = Date.now(); T.frames = 0; T.peak = 0; T.micOk = false; T.micTries = 0; T.micFixing = false;
   keepAwake(true);
-  toast("Live: speak when you are ready. Esc or End stops it.", 4500);
+  if (T.sitting) { T.live.send({ type: "response.create" }); toast("A sitting: Lodestone begins. Esc or End stops it.", 4500); }
+  else toast("Live: speak when you are ready. Esc or End stops it.", 4500);
   T.tick = setInterval(liveTick, 500);
 }
 
 function liveTick() {
   if (!T.on || !T.live) return;
   if (!T.micOk && !T.micFixing && Date.now() - T.micAt > 2500) talkMicCheck();
+  // Closed, and its closing words heard: the sitting ends on its own.
+  if (T.sitting?.closed && T.phase === "listening" && T.sitting.listenAt && Date.now() - T.sitting.listenAt > 3500) { talkEnd(sittingEndWords()); return; }
   $("#talkMeter")?.style.setProperty("--lvl", Math.min(1, Math.max(0.04, (T.level || 0) * 8)).toFixed(3));
   if (T.phase === "listening" && Date.now() - T.idleAt > TALK_IDLE_MS) talkEnd("The live conversation ended after two minutes of silence.");
 }
@@ -8333,7 +8342,8 @@ function liveEvent(sess, ev) {
       if (ev.phase === "hearing") T.idleAt = Date.now();
       if (ev.phase === "thinking" && !T.liveAwait) { let done; const p = new Promise(r => { done = r; }); T.liveAwait = { p, done }; }
       setTalk(ev.phase === "speaking" ? "Lodestone is speaking: speak to interrupt" : ev.phase === "thinking" ? "Lodestone is answering…" : ev.phase === "hearing" ? "Listening…" : "Listening: speak when you are ready");
-      if (ev.phase === "listening") T.idleAt = Date.now();
+      if (ev.phase === "listening") { T.idleAt = Date.now(); if (T.sitting) T.sitting.listenAt = Date.now(); }
+      else if (T.sitting) T.sitting.listenAt = 0;
       break;
     // Kept in the order they were spoken: an answer is not kept before the words it answers.
     case "heard": { const a = T.liveAwait; T.liveAwait = null; liveQueue(() => liveHeard(sess, ev.text)); a?.done(); break; }
@@ -8362,6 +8372,7 @@ async function liveHeard(sess, text) {
   }
   sess.release();
   S.lastLang = lang;
+  if (T.sitting) T.sitting.begun = true;
   // Another language, surely heard (a short "oui" or "ok" names none): the answers after this one are in it.
   const sure = detectLang(text, S.settings.lang || "auto", null);
   if (sure && sure !== T.liveLang && T.live === sess) { T.liveLang = sure; sess.update(liveInstructions(sure, T.liveRecent)); }
@@ -8373,6 +8384,7 @@ function liveQueue(fn) { T.liveQ = (T.liveQ || Promise.resolve()).then(fn).catch
 
 async function liveSaid(sess, text, status) {
   if (sess.dropped || !text) return;
+  if (T.sitting) T.sitting.begun = true;
   const am = await liveKeep("assistant", text, status === "completed" ? {} : { stopped: true });
   const said = presence.replyCalls(text);
   const turn = { lang: S.lastLang || "en", ...(said === "care" ? { careMarked: true } : said === "emergency" ? { emergencyMarked: true } : {}) };
@@ -8397,8 +8409,69 @@ async function liveKeep(role, content, meta = {}) {
   return m;
 }
 
+// ─── The sitting (December 13, 2026): sitting.js ────────────────────────────
+const sittingOn = () => S.settings.sittings !== false;
+let articleMap = null, articleMapOf = null;
+function articleText(file) {
+  const c = S.pack?.corpus; if (!c) return null;
+  if (articleMapOf !== c) { articleMap = new Map((c.articles || []).map(a => [a.p, a.x])); articleMapOf = c; }
+  return articleMap.get(file) || null;
+}
+// Kept under "course": "sitting" is the pause bell's own record (presence.advanceSitting).
+async function saveSitting() { S.course.at = Date.now(); await store.kv.set("course", S.course); syncSoon(); }
+function sittingTitle() { return `Sitting · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long" })}`; }
+function sittingBegin() {
+  S.course = S.course || sitting.emptySitting();
+  const pos = sitting.position(S.course, articleText);
+  const arc = S.reading && canon.activeArc(S.reading);
+  const last = [...(S.course.log || [])].reverse().find(e => e.lang);
+  const ui = (document.documentElement.lang || "").slice(0, 2).toLowerCase();
+  return { block: sitting.sittingBlock(S.course, pos, { minutes: 25, reading: arc ? canon.readingBlock(S.reading, arc, null) : "" }), pos,
+    lang: last?.lang || S.lastLang || (ui && ui !== "en" ? ui : null), advanced: 0, closed: false, begun: false, listenAt: 0 };
+}
+/** The model's two tools in a sitting: how far the teaching went, and the close. */
+function sittingTool(ev) {
+  const ts = T.sitting;
+  if (!ts) return "There is no sitting under way.";
+  if (ev.name === "lesson_progress") {
+    const n = Math.max(0, Math.min(2 - ts.advanced, parseInt(ev.args?.sections_done, 10) || 0));
+    ts.advanced += n;
+    const next = n ? sitting.advance(S.course, n, articleText) : sitting.position(S.course, articleText);
+    saveSitting();
+    return next ? `Recorded. The next sitting teaches from ${sitting.whereLabel(next)}.` : "Recorded. The Living Book is now taught to its end.";
+  }
+  ts.closed = true; ts.listenAt = 0;
+  sitting.logEntry(S.course, { carry: String(ev.args?.carry || "").slice(0, 300), next: String(ev.args?.next || "").slice(0, 300), lang: T.liveLang || null });
+  saveSitting();
+  return "Recorded. Say your closing words now, in two or three sentences.";
+}
+function sittingEndWords() {
+  const pos = sitting.position(S.course, articleText);
+  return pos ? `The sitting is over. Next time: ${pos.book.title}, ${pos.chapter.title}.` : "The sitting is over.";
+}
+/** Ended before its close (End, Esc, silence, a marked turn): noted, so the next arrival knows. */
+function sittingFinish(ts) {
+  if (!ts.begun || ts.closed) return;
+  sitting.logEntry(S.course, { ended: true, lang: T.liveLang || null });
+  saveSitting().catch(() => {});
+}
+function renderSitting(show) {
+  const row = $("#setSittingRow"), brow = $("#setSittingBookRow"), hint = $("#setSittingHint"), sel = $("#setSittingBook");
+  if (!row) return;
+  row.hidden = brow.hidden = hint.hidden = !show;
+  if (!show) return;
+  $("#setSitting").checked = sittingOn();
+  const st = S.course || sitting.emptySitting();
+  sel.replaceChildren(...sitting.CURRICULUM.map(b => el("option", { value: b.slug }, b.title)));
+  sel.value = sitting.bookOf(st.book)?.slug || "";
+  const pos = S.pack?.corpus ? sitting.position(st, articleText) : null;
+  const n = (st.log || []).length;
+  hint.textContent = `${S.pack?.corpus ? `Where the teaching stands: ${sitting.whereLabel(pos)}.` : ""} A conversation you start by voice, with nothing yet in it, opens as a sitting of about 25 minutes: Lodestone begins, asks about where you are, teaches the next part of the Living Book, and closes with one thing to carry into the day. Say what you want instead at any time.${n ? ` ${n} sitting${n === 1 ? "" : "s"} so far.` : ""} Grok Voice costs about $0.08 a minute on your key: some $2 a sitting.`;
+}
+
 /** The corpus, searched on this device for the live model. */
 async function liveTool(sess, ev) {
+  if (ev.name === "lesson_progress" || ev.name === "close_sitting") { const r = sittingTool(ev); if (T.live === sess) sess.toolResult(ev.callId, r); return; }
   let out = "Nothing in the corpus treats this closely.";
   if (ev.name === "search_corpus") {
     try {
@@ -8710,6 +8783,14 @@ function bindChrome() {
   for (const menu of document.querySelectorAll(".composer .model-menu")) new MutationObserver(() => { if (!menu.hidden) fitMenu(menu); }).observe(menu, { attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("click", e => { if (!e.target.closest("#voiceWrap")) { $("#voiceMenu").hidden = true; $("#voiceChip").setAttribute("aria-expanded", "false"); } });
   $("#setVoiceMode").onclick = e => { const k = e.target.closest("button")?.dataset.v; if (k && !e.target.closest("button").disabled) saveVoice({ mode: k }); };
+  if ($("#setSitting")) {
+    $("#setSitting").onchange = async e => { S.settings.sittings = e.target.checked; await store.kv.set("settings", S.settings); renderSitting(true); };
+    $("#setSittingBook").onchange = async e => {
+      const b = sitting.bookOf(e.target.value); if (!b) return;
+      if (!await ask(`The sitting teaches ${b.title} from its first chapter. Where it stands now is left behind (your past sittings are kept). Go on?`)) { renderSitting(true); return; }
+      sitting.choose(S.course, b.slug); await saveSitting(); renderSitting(true);
+    };
+  }
   if ($("#setLiveVoice")) {
     $("#setLiveVoice").onchange = async e => {
       const v = e.target.value;

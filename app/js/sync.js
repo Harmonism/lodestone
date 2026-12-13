@@ -35,6 +35,7 @@
 // says so; what it holds stays on it.
 
 import * as store from "./store.js";
+import { mergeSitting } from "./sitting.js";
 import * as unlock from "./unlock.js";
 
 const V = 1;
@@ -44,7 +45,7 @@ const ITER = 600000;
 // Profile as the assessment gave it, which website Lodestone reads from.
 // learned: what Lodestone learned of the person (learning.js); reading: the Wisdom Canon (canon.js); outreach: when Lodestone last wrote first.
 // lifebook: Lodestone Desktop's copy of the life book's notes, read on other devices, and the changes kept there for the desktop to write.
-const SYNCED_KV = ["profile", "wheel", "practices", "assessment", "companion", "hp_code", "learned", "reading", "outreach", "lifebook"];
+const SYNCED_KV = ["profile", "wheel", "practices", "assessment", "companion", "hp_code", "learned", "reading", "outreach", "lifebook", "course"];
 const KEYS = "sync:keys", STATE = "sync:state", CONF = "sync:conf";
 // Kept with the memory, as the other "sync:" keys are: one device per memory per browser.
 const DEVICES = "sync:devices", ME = "sync:device";
@@ -479,6 +480,7 @@ export function merge(lid, mine, theirs) {
       costLog: [...(newer.costLog || []), ...(older.costLog || []).filter(c => !(newer.costLog || []).some(x => x.ts === c.ts))].slice(-500) };
   }
   if (lid === "k:lifebook" && mine && theirs) return mergeLifeBook(mine, theirs);
+  if (lid === "k:course" && mine && theirs) return mergeSitting(mine, theirs);
   if (lid === "k:outreach" && mine && theirs) {
     const log = [...(mine.sentLog || []), ...(theirs.sentLog || [])].filter((x, i, a) => a.findIndex(y => y.ts === x.ts) === i).sort((a, b) => a.ts - b.ts).slice(-50);
     // The weekly reviews (1.13) are united too, so a device that has not seen this week's does not write it again.
