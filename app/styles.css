@@ -343,6 +343,10 @@ body.dropping::after { content: "Drop to attach: documents, spreadsheets, PDFs, 
 .msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; justify-content: flex-end; }
 .msg-files span { font-size: 12.5px; color: var(--text-muted); border: 1px solid var(--border-light); border-radius: 999px; padding: 2px 9px; }
 .sources .web-src { border-style: dashed; }
+.links-read { margin-top: 8px; font-size: .8rem; color: var(--text-muted); }
+.links-read p { margin: 2px 0; }
+.links-read a { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
+.links-read svg { width: 12px; height: 12px; vertical-align: -1px; }
 a.icon-btn { display: inline-grid; place-items: center; color: inherit; }
 
 /* Desktop: the model menu under the composer — change the model mid-conversation. */

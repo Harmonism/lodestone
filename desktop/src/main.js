@@ -40,6 +40,7 @@ const { Site, LANGS } = require("./site");
 const { Updates } = require("./updates");
 const { Companion } = require("./companion");
 const { lookUp } = require("./weblookup");
+const { readLink } = require("./linkread");
 const remote = require("./remote");
 const { Hosted, BASE: HARMONISM } = require("./hosted");
 const speech = require("./speech");
@@ -1330,6 +1331,11 @@ handle("set-simple", async (e, on) => {
   on = on === true;
   if (!!cfg.simple === on) return;
   cfg.simple = on; saveCfg(); buildMenu();
+}, { app: true });
+// A link in a message, opened from this computer (December 14, 2026; linkread.js).
+handle("link-read", async (e, url) => {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url) || url.length > 2048) return { url: String(url || ""), kind: "none", error: "not a link" };
+  return readLink((u, init) => net.fetch(u, init), url);
 }, { app: true });
 handle("web-lookup", async (e, question) => {
   if (typeof question !== "string" || !question.trim()) return [];

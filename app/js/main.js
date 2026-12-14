@@ -31,6 +31,7 @@ import * as lifebook from "./lifebook.js";
 import { asksAboutLodestone, selfBlock } from "./selfknow.js";
 import * as canon from "./canon.js";
 import * as sitting from "./sitting.js";
+import { linksIn, readLinks, linksBlock, linkLine } from "./links.js";
 import * as outreach from "./outreach.js";
 import { webFolders, foldersSupported } from "./folders-web.js";
 import { isHPCode, parseHP, decodeHP } from "./hp.js";
@@ -1971,6 +1972,7 @@ function msgNode(m) {
   if (isUser && m.meta?.files?.length) col.prepend(el("div", { class: "msg-files" }, m.meta.files.map(f => el("span", { title: f.note || f.kind }, ico("clip"), `${f.name}${f.images ? ` · ${f.images} image${f.images > 1 ? "s" : ""}` : ""}`))));
   if (!isUser && m.meta?.recalled?.length) col.append(recalledNode(m));
   // The corpus articles a reply drew on are kept in its record (the next turn reads them), not shown under it (1.14.1).
+  if (!isUser && m.meta?.links?.length) col.append(linksNode(m.meta.links));
   if (!isUser && (m.meta?.web?.length || m.meta?.yours?.length)) col.append(sourcesNode([], m.meta.web || [], m.meta.yours || []));
   const actions = el("div", { class: "actions" });
   if (isUser) {
@@ -2026,6 +2028,27 @@ function recalledNode(m) {
     box.append(chip);
   }
   return box;
+}
+
+/** What was read from the links in the message, and what was not (December 14, 2026). */
+function linksNode(links) {
+  return el("div", { class: "links-read" }, links.map(r => el("p", {}, ico("out"), " ",
+    webUrl(r.url) ? el("a", { href: r.url, target: "_blank", rel: "noopener" }, linkLine(r)) : linkLine(r))));
+}
+const linksOn = () => S.settings.readLinks !== false;
+/** One link, opened: by this computer on Desktop, by harmonism.io elsewhere (the address passes, nothing is kept). */
+async function readLinkVia(url) {
+  if (DESKTOP) {
+    if (!DESKTOP.readLink) return { url, kind: "none", error: "this version of Lodestone Desktop cannot open links: update it" };
+    return DESKTOP.readLink(url);
+  }
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) };
+  const api = location.origin + "/lodestone-read.php";
+  const res = (await hosted.account().catch(() => null)) ? await hosted.call(api, init) : await fetch(api, init);
+  const j = await res.json().catch(() => null);
+  if (j && typeof j.error === "object" && j.error) return { url, kind: "none", error: String(j.error.message || "harmonism.io refused") };
+  if (j && (j.text || j.error)) return j;
+  throw new Error(`harmonism.io answered ${res.status}`);
 }
 
 function sourcesNode(paths, web = [], yours = []) {
@@ -2124,7 +2147,7 @@ function turnLang(text, history = []) {
   return "en";
 }
 
-async function prepareTurn(text, history, { getWeb = null, files = [], folders = false, summary = null, spoken = false } = {}) {
+async function prepareTurn(text, history, { getWeb = null, getLinks = null, files = [], folders = false, summary = null, spoken = false } = {}) {
   const lang = turnLang(text, history);
   S.lastLang = lang;
   const runtime = S.pack.runtime;
@@ -2194,6 +2217,8 @@ async function prepareTurn(text, history, { getWeb = null, files = [], folders =
 
   // 2b — the web, only when the practitioner asked for it on this question
   const web = getWeb ? await getWeb() : [];
+  // The links in the message (December 14, 2026), opened after the crisis gate, as the web is.
+  const links = getLinks ? await getLinks() : [];
 
   // 2b′ — the practitioner's chosen folders: in Lodestone's own window only, never over Telegram
   let yours = folders && FOLDERS?.searchFolders ? await FOLDERS.searchFolders(text).catch(() => []) : [];
@@ -2253,6 +2278,7 @@ async function prepareTurn(text, history, { getWeb = null, files = [], folders =
       vault: none && !full.length ? S.retriever.formatNone() : S.retriever.format(hits),
       earlier: earlierBlock(history, titleOf),
       web: webBlock(web),
+      links: linksBlock(links),
       witness: w ? witnessBlock(w.strength) : "",
       governor: governorBlock(count24h),
       held: heldBlock(S.heldBlocks),
@@ -2279,7 +2305,7 @@ async function prepareTurn(text, history, { getWeb = null, files = [], folders =
   const sources = [...new Set([...full.map(a => arts[a].p), ...hits.map(h => arts[h.article].p)])];
   const images = files.flatMap(f => f.images || []);
   await calib.advance();
-  return { situation, tier, fitted, w, web, sources, images, hits, yours: [...new Set(yours.map(r => r.file))], lifebook: lbSel.map(e => e.rel), readingDue: reading.due, readingArc: reading.arc, care, lang,
+  return { situation, tier, fitted, w, web, links, sources, images, hits, yours: [...new Set(yours.map(r => r.file))], lifebook: lbSel.map(e => e.rel), readingDue: reading.due, readingArc: reading.arc, care, lang,
     recalled: recalled.map(r => ({ key: r.key, th: r.th, title: r.title, date: r.date })) };
 }
 
@@ -2484,12 +2510,15 @@ async function sendOne(prefill) {
       if (!web.length) toast("Nothing useful came back from the web; answering from the corpus.", 5000);
       return web;
     } : null;
+    // Links in the message: opened from this computer (Desktop) or by harmonism.io (web, phone), after the crisis gate.
+    const linkUrls = linksOn() ? linksIn(text) : [];
+    const getLinks = linkUrls.length ? async () => { toast(linkUrls.length > 1 ? "Opening the links…" : "Opening the link…", 4000); return readLinks(linkUrls, readLinkVia); } : null;
     await summaryOrStop();   // one model, one slot: a summary in progress finishes first
     // Key memories: in this turn's notes at once, kept only once the gates have passed it;
     // a crisis or a care moment is never kept as a fact.
     const notesBefore = S.profile.notes;
     if (keep) S.profile.notes = withMemory(notesBefore, keep);
-    const turn = await prepareTurn(text, history, { getWeb, files, folders: true, summary: threadSummary(thread), spoken: talking ? (S.talkSaid || true) : false });
+    const turn = await prepareTurn(text, history, { getWeb, getLinks, files, folders: true, summary: threadSummary(thread), spoken: talking ? (S.talkSaid || true) : false });
     turnForNotice = turn;
     if (keep) {
       S.profile.notes = notesBefore;
@@ -2532,7 +2561,7 @@ async function sendOne(prefill) {
     // v107: how much depth this turn needs, and on the hybrid which model answers it.
     await offerHybrid();
     const plan = await planTurn(text, turn, { heavy: !!(files.length || images?.length || web.length || webViaProvider), fitted, tier, talking });
-    const am = { threadId: thread.id, role: "assistant", content: "", meta: { ...hereMeta(), sources, web: web.map(r => ({ title: r.title, url: r.url })), yours: turn.yours, model: S.engine.describe(plan.model || null), witness: w?.strength || null, ...(turn.recalled?.length ? { recalled: turn.recalled } : {}), ...(turn.care ? { care: turn.care.level } : {}) } };
+    const am = { threadId: thread.id, role: "assistant", content: "", meta: { ...hereMeta(), sources, web: web.map(r => ({ title: r.title, url: r.url })), ...(turn.links?.length ? { links: turn.links.map(r => ({ url: r.url, kind: r.kind, title: r.title || "", got: r.got || "", missing: r.missing || "", error: r.error || "" })) } : {}), yours: turn.yours, model: S.engine.describe(plan.model || null), witness: w?.strength || null, ...(turn.recalled?.length ? { recalled: turn.recalled } : {}), ...(turn.care ? { care: turn.care.level } : {}) } };
     // Spoken as it is written, when the mode asks for it (never in witness mode, never a crisis reply: those never reach here).
     // Not spoken: witness mode, and a care moment (1.13.1), read rather than heard in passing.
     const speak = wantsSpeech(spoke) && !w && !turn.care && (await startSpeaking(am, turn.lang || detectLang(text, S.settings.lang || "auto")));
@@ -6915,6 +6944,7 @@ async function renderSettings() {
   if ($("#setFontSize")) $("#setFontSize").value = FONT_PX[S.settings.fontSize] ? S.settings.fontSize : "default";
   if ($("#setComposerChips")) $("#setComposerChips").checked = !!S.settings.composerChips;
   if ($("#setSimple")) $("#setSimple").checked = !!S.settings.simple;
+  if ($("#setReadLinks")) { $("#setReadLinks").checked = linksOn(); $("#setReadLinksHint").textContent = DESKTOP ? "Your computer opens them." : "On the phone and the web, harmonism.io opens them for you: the address passes through its server, which keeps nothing, not the address and not the page."; }
   if ($("#setReplyLen")) $("#setReplyLen").value = replyLen();
   renderSpeakSetting();
   applyDisplay();
@@ -8939,6 +8969,7 @@ function bindChrome() {
     if (resolveUiLang(S.settings.uiLang, S.settings.lang) !== was) location.reload();
   };
   if ($("#setFontSize")) $("#setFontSize").onchange = async e => { S.settings.fontSize = e.target.value; applyDisplay(); await store.kv.set("settings", S.settings); syncSoon(); };
+  if ($("#setReadLinks")) $("#setReadLinks").onchange = async e => { S.settings.readLinks = e.target.checked; await store.kv.set("settings", S.settings); syncSoon(); };
   if ($("#setSimple")) $("#setSimple").onchange = async e => { S.settings.simple = e.target.checked; applyDisplay(); if ($("#setReplyLen")) $("#setReplyLen").value = replyLen(); await store.kv.set("settings", S.settings); syncSoon(); renderChat(); renderCheckins(); };
   if ($("#setReplyLen")) $("#setReplyLen").onchange = async e => { S.settings.replyLen = e.target.value; await store.kv.set("settings", S.settings); syncSoon(); };
   if ($("#setRunSetup")) $("#setRunSetup").onclick = async () => { closeDrawers(); await runFirstRun({ again: true }); };

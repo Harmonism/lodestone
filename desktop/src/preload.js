@@ -93,6 +93,7 @@ if (location.protocol === "file:" && /\/(launcher|phone)\.html$/.test(location.p
     syncKeyGet: () => call("sync-key-get"),
     syncKeySet: key => call("sync-key-set", key),
     webLookup: question => call("web-lookup", question),
+    readLink: url => call("link-read", url),
     // Attachments: the speech model and the current model's vision, downloaded on first use
     asrDownload: () => call("asr-download"),
     asrNative: (samples, language) => call("asr-native", samples, language),
