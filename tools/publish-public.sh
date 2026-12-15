@@ -87,7 +87,7 @@ check() {   # label, extended regex, extra grep flags
   if [ -n "$hits" ]; then echo "  ✘ $1:"; echo "$hits" | sed 's/^/    /' | head -20; fail=1; fi
 }
 check "decision references"   '(^|[^[:alnum:]&/])#1[0-9]{3}\b|Decisions? #[0-9]{3}|Decision Log|Standing Canon' ''
-check "internal vault paths"  'Internal/|Documents/Vault|/Users/[a-z]|/home/u[0-9]+' ''
+check "internal vault paths"  'Internal/|Documents/Vault|Documents/Harmonia/|Documents/Personal/|/Users/[a-z]|/home/u[0-9]+' ''
 check "secrets"               'sk-or-v1-[0-9a-f]{64}|sk-ant-api[0-9]{2}-[A-Za-z0-9_-]{20}|-----BEGIN [A-Z ]*PRIVATE KEY|[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}|(store|key)Password *= *[^%$ ]' ''
 if [ -f "$SRC/tools/hold-subject.local" ]; then
   check "held subjects" "$(tr -d '\n' < "$SRC/tools/hold-subject.local")" '-i --exclude=tokenizer.json'

@@ -240,8 +240,11 @@ def write_curriculum(astro: Path, article_paths, dest: Path):
         chs = ([b["intro_chapter"]] if b.get("intro_chapter") else []) + [c for part in b.get("parts", []) for c in part["chapters"]] + list(b.get("chapters", []))
         chs = [{"file": c["file"], "title": c["title"]} for c in chs if c["file"] in have]
         if chs: out.append({"slug": slug, "title": b["title"], "chapters": chs})
-    dest.write_text("// curriculum-data.js — written by tools/build-corpus.py from harmonia-astro/scripts/generate-book.py (BOOKS). Do not edit by hand.\n"
-                    "export const CURRICULUM = " + json.dumps(out, ensure_ascii=False, indent=0) + ";\n", encoding="utf-8")
+    text = ("// curriculum-data.js — written by tools/build-corpus.py from harmonia-astro/scripts/generate-book.py (BOOKS). Do not edit by hand.\n"
+            "export const CURRICULUM = " + json.dumps(out, ensure_ascii=False, indent=0) + ";\n")
+    # Rewritten only when it changes: a new date alone made release.sh see app/ moved after its tag (December 14, 2026).
+    if not dest.exists() or dest.read_text(encoding="utf-8") != text:
+        dest.write_text(text, encoding="utf-8")
     return sum(len(b["chapters"]) for b in out)
 
 def main():
