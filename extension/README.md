@@ -31,7 +31,7 @@ Deploy the patched file through the usual `deploy-companion.sh` / `post-build.sh
 
 - **Chrome / Brave / Edge / Opera** — one Chromium build (`manifest.json`). Dev install: `chrome://extensions` → Developer mode → Load unpacked → this folder. Store: Chrome Web Store (Brave and Opera install from there); Edge Add-ons is an optional free second listing of the same zip.
 - **Firefox 121+** — same code, `manifest.firefox.json` (event-page background, gecko id, options_ui). Host permissions are opt-in on Firefox MV3: the options page requests them inside the memory-link gesture, and chat itself works without them because the server allows `moz-extension://` origins. Dev install: `about:debugging` → This Firefox → Load Temporary Add-on → the firefox zip. Store: addons.mozilla.org (free, review required).
-- **Safari** — see `SAFARI.md` (Xcode converter; deliberate second wave, iOS being the interesting target).
+- **Safari** — not offered: distributing a Safari extension needs an Apple Developer account. `SAFARI.md` records the Xcode converter route for a local build only.
 
 Build store-ready zips with `./build.sh` → `dist/lodestone-chromium-<v>.zip`, `dist/lodestone-firefox-<v>.zip`.
 

@@ -118,7 +118,7 @@ if [ "$DO_EXT" -eq 1 ]; then
     [ "$YES" -eq 1 ] || { read -r -p "  continue and rebuild $EXT_V? [y/N] " a; [ "$a" = y ] || die "stopped."; }
   fi
   # stale copied modules: the failure that costs a day (Trap Catalog, October 26)
-  for m in store.js sync.js unlock.js syncwire.js phone.js sse.js native.js hp.js held.js route.js; do
+  for m in store.js sync.js sitting.js curriculum-data.js unlock.js syncwire.js phone.js sse.js native.js hp.js held.js route.js; do
     cmp -s "app/js/$m" "$EXT/lib/$m" 2>/dev/null || echo "  · lib/$m is not today's app/js/ (build.sh will refresh it)"
   done
 fi

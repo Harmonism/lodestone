@@ -87,6 +87,7 @@ check() {   # label, extended regex, extra grep flags
   if [ -n "$hits" ]; then echo "  ✘ $1:"; echo "$hits" | sed 's/^/    /' | head -20; fail=1; fi
 }
 check "decision references"   '(^|[^[:alnum:]&/])#1[0-9]{3}\b|Decisions? #[0-9]{3}|Decision Log|Standing Canon' ''
+check "personal names"        '[Tt]ahir|[Zz]niber' '--exclude=tokenizer.json --exclude=pdf.worker.min.mjs'
 check "internal vault paths"  'Internal/|Documents/Vault|Documents/Harmonia/|Documents/Personal/|/Users/[a-z]|/home/u[0-9]+' ''
 check "secrets"               'sk-or-v1-[0-9a-f]{64}|sk-ant-api[0-9]{2}-[A-Za-z0-9_-]{20}|-----BEGIN [A-Z ]*PRIVATE KEY|[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}|(store|key)Password *= *[^%$ ]' ''
 if [ -f "$SRC/tools/hold-subject.local" ]; then
@@ -157,7 +158,7 @@ if G diff --cached --quiet; then echo "==> nothing new to commit"; else
   G -c user.name="Harmonia" -c user.email="harmonia@harmonism.io" commit -q -m "${MSG:-Lodestone: web shell v$SHELL_N, desktop $DESK_V}"
   echo "==> committed $(G rev-parse --short HEAD)"
 fi
-for t in "${TAGS[@]+"${TAGS[@]}"}"; do G tag -a "$t" -m "Lodestone $t" && echo "==> tagged $t"; done
+for t in "${TAGS[@]+"${TAGS[@]}"}"; do G -c user.name="Harmonia" -c user.email="harmonia@harmonism.io" tag -a "$t" -m "Lodestone $t" && echo "==> tagged $t"; done
 [ "$PUSH" -eq 1 ] || { echo "==> not pushed (--commit): push with git -C \"$DEST\" push origin HEAD --follow-tags"; exit 0; }
 G push origin HEAD --follow-tags
 echo "==> pushed to $(G remote get-url --push --all origin | tr '\n' ' ')"

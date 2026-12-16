@@ -103,7 +103,7 @@ done
 head_ "Extension — ../lodestone-extension/"
 TAGGED_EXT="$(git -C "$PUB" tag -l 'extension-v*' 2>/dev/null | sed 's/extension-v//' | sort -V | tail -1)"
 if [ ! -d "$EXT" ]; then unknown "not found at $EXT"; else
-  STALE=""; MODS="store.js sync.js unlock.js syncwire.js phone.js sse.js native.js hp.js held.js route.js"
+  STALE=""; MODS="store.js sync.js sitting.js curriculum-data.js unlock.js syncwire.js phone.js sse.js native.js hp.js held.js route.js"
   for m in $MODS; do
     if [ ! -f "$EXT/lib/$m" ]; then STALE="$STALE $m(missing)";
     elif ! cmp -s "app/js/$m" "$EXT/lib/$m"; then STALE="$STALE $m"; fi

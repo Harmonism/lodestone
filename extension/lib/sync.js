@@ -35,6 +35,7 @@
 // says so; what it holds stays on it.
 
 import * as store from "./store.js";
+import { mergeSitting } from "./sitting.js";
 import * as unlock from "./unlock.js";
 
 const V = 1;
@@ -44,7 +45,7 @@ const ITER = 600000;
 // Profile as the assessment gave it, which website Lodestone reads from.
 // learned: what Lodestone learned of the person (learning.js); reading: the Wisdom Canon (canon.js); outreach: when Lodestone last wrote first.
 // lifebook: Lodestone Desktop's copy of the life book's notes, read on other devices, and the changes kept there for the desktop to write.
-const SYNCED_KV = ["profile", "wheel", "practices", "assessment", "companion", "hp_code", "learned", "reading", "outreach", "lifebook"];
+const SYNCED_KV = ["profile", "wheel", "practices", "assessment", "companion", "hp_code", "learned", "reading", "outreach", "lifebook", "course"];
 const KEYS = "sync:keys", STATE = "sync:state", CONF = "sync:conf";
 // Kept with the memory, as the other "sync:" keys are: one device per memory per browser.
 const DEVICES = "sync:devices", ME = "sync:device";
@@ -479,6 +480,7 @@ export function merge(lid, mine, theirs) {
       costLog: [...(newer.costLog || []), ...(older.costLog || []).filter(c => !(newer.costLog || []).some(x => x.ts === c.ts))].slice(-500) };
   }
   if (lid === "k:lifebook" && mine && theirs) return mergeLifeBook(mine, theirs);
+  if (lid === "k:course" && mine && theirs) return mergeSitting(mine, theirs);
   if (lid === "k:outreach" && mine && theirs) {
     const log = [...(mine.sentLog || []), ...(theirs.sentLog || [])].filter((x, i, a) => a.findIndex(y => y.ts === x.ts) === i).sort((a, b) => a.ts - b.ts).slice(-50);
     // The weekly reviews (1.13) are united too, so a device that has not seen this week's does not write it again.
@@ -973,7 +975,7 @@ export class Sync {
     const ids = (await store.threads.list()).map(t => "t:" + t.id);
     for (const k of SYNCED_KV) ids.push("k:" + k);
     for (const id of Object.keys((await store.kv.get(DEVICES)) || {})) ids.push("d:" + id);
-    if (conf.key && this.secret) ids.push("s:openrouter");
+    if (conf.key && this.secret) ids.push("s:openrouter", "s:key2");   // key2: the other service's key (December 8, 2026)
     const out = new Map();
     for (const lid of ids) {
       const body = await readLocal(lid, this.secret);
@@ -999,7 +1001,7 @@ export class Sync {
     if (meta.meta.epoch !== st.epoch) throw new SyncError("epoch", "The synced copy was started again on another device. Turn sync on here again to let this device back in.");
 
     const changed = new Set();
-    const keyRid = await ridOf(keys, "s:openrouter");
+    const keyRid = await ridOf(keys, "s:openrouter"), key2Rid = await ridOf(keys, "s:key2");
     await this.touchDevice();
     let local = await this.locals(keys, conf);
 
@@ -1013,6 +1015,9 @@ export class Sync {
         // The key withdrawn from sync on another device: it stops travelling
         // from here too, and stays on this device.
         if (rid === keyRid) { conf.key = false; await this.setConf({ key: false }); local.delete(rid); st.recs[rid] = { seq: rec.seq, h: null }; return; }
+        // The second key gone from the synced copy (forgotten, or key sync turned off elsewhere): kept on this
+        // device, as the first key is; it stops travelling from here until it changes.
+        if (rid === key2Rid) { local.delete(rid); st.recs[rid] = { seq: rec.seq, h: null }; return; }
         if (loc && !changedHere && await removeLocal(loc.lid, loc.body)) { local.delete(rid); changed.add(loc.lid); }
         st.recs[rid] = { seq: rec.seq, h: null };
         return;
@@ -1065,7 +1070,7 @@ export class Sync {
       for (const [rid, k] of Object.entries(st.recs)) {
         // A conversation deleted here is deleted everywhere; the key, when
         // it is no longer ticked, is taken off the server.
-        if (k.h && !local.has(rid) && (k.lid?.startsWith("t:") || rid === keyRid)) dels.push({ rid, base: k.seq });
+        if (k.h && !local.has(rid) && (k.lid?.startsWith("t:") || rid === keyRid || rid === key2Rid)) dels.push({ rid, base: k.seq });
       }
       if (!puts.length && !dels.length) break;
       const conflicts = [];

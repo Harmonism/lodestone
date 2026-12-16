@@ -334,7 +334,7 @@ export const messages = {
 export async function exportAll() {
   const [ths, msgs] = await Promise.all([threads.list(), messages.all()]);
   // The whole memory (1.13.1): what sync carries, not only the first five.
-  const keys = ["profile", "wheel", "practices", "assessment", "settings", "companion", "hp_code", "learned", "reading", "outreach", "lifebook"];
+  const keys = ["profile", "wheel", "practices", "assessment", "settings", "companion", "hp_code", "learned", "reading", "outreach", "lifebook", "course"];
   const kvs = {};
   for (const k of keys) kvs[k] = await kv.get(k);
   return { format: "lodestone-memory", version: 1, exported_at: new Date().toISOString(), kv: kvs, threads: ths, messages: msgs };
