@@ -61,6 +61,15 @@ async function putLocal(name, bytes) {
   }
 }
 
+async function delLocal(name) {
+  if (hasCache()) { const c = await openPack(); await c.delete(new Request(new URL(name, BASE))); }
+  else await blobs.del("corpus/" + name);
+}
+
+// The vectors' length as their description gives it: the int8 vectors, then one float32 scale each.
+const embBytes = m => m.scales_offset + m.count * 4;
+const embShapeOk = m => Number.isInteger(m?.count) && Number.isInteger(m?.dims) && m.scales_offset === m.count * m.dims && m.scales_offset % 4 === 0;
+
 async function getLocal(name) {
   if (hasCache()) {
     const c = await openPack();
@@ -96,8 +105,13 @@ export async function install({ semantic = true, onProgress = () => {} } = {}) {
       if (meta.corpus_hash === runtime.pack.corpus_hash) {
         const emb = await fetchWithProgress(new URL(FILES.emb, BASE), (g, t) =>
           onProgress("semantic-vectors", t ? g / t : 0, mb(g)), { cache: "no-store" });
-        await putLocal(FILES.embMeta, metaBytes);
+        if (!embShapeOk(meta) || emb.length !== embBytes(meta)) throw new Error(`the vectors arrived incomplete (${emb.length} of ${embBytes(meta)} bytes)`);
+        // The old description goes first and the new one last (December 16, 2026): a description written
+        // before its vectors, then the vectors refused (a full phone) or cut off (the app closed), left a
+        // description of 12,293 passages over the old 11,895 vectors, and Lodestone could not start.
+        await delLocal(FILES.embMeta);
         await putLocal(FILES.emb, emb);
+        await putLocal(FILES.embMeta, metaBytes);
         semOk = true;
       }
     } catch (e) {
@@ -115,11 +129,17 @@ export async function load() {
   const dec = new TextDecoder();
   const corpus = JSON.parse(dec.decode(c));
   const runtime = JSON.parse(dec.decode(r));
-  let embeddings = null;
+  let embeddings = null, repair = false;
   const [eb, em] = await Promise.all([getLocal(FILES.emb), getLocal(FILES.embMeta)]);
   if (eb && em) {
-    const meta = JSON.parse(dec.decode(em));
-    if (meta.corpus_hash === runtime.pack.corpus_hash && meta.count === corpus.chunks.length) {
+    let meta = null; try { meta = JSON.parse(dec.decode(em)); } catch {}
+    // Vectors that do not match their description are set aside, never read: the corpus opens with
+    // keyword retrieval, and the caller downloads them again (repair).
+    if (!meta || !embShapeOk(meta) || (meta.corpus_hash === runtime.pack.corpus_hash && eb.byteLength !== embBytes(meta))) {
+      console.warn(`[corpus] vectors set aside: ${eb.byteLength} bytes, ${meta ? embBytes(meta) : "no"} described`);
+      await delLocal(FILES.emb).catch(() => {}); await delLocal(FILES.embMeta).catch(() => {});
+      repair = true;
+    } else if (meta.corpus_hash === runtime.pack.corpus_hash && meta.count === corpus.chunks.length) {
       const buf = eb.buffer.slice(eb.byteOffset, eb.byteOffset + eb.byteLength);
       embeddings = {
         meta,
@@ -128,7 +148,7 @@ export async function load() {
       };
     }
   }
-  return { corpus, runtime, embeddings };
+  return { corpus, runtime, embeddings, repair };
 }
 
 /** Ask the origin whether a newer pack exists. Never downloads it. */

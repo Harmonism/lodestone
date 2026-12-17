@@ -25,7 +25,7 @@
 //   ""  leaves reasoning on, for models whose providers make it mandatory,
 //       with minTokens as the floor so the reasoning does not eat the answer.
 const RECOMMENDED = [
-  { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
+  { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash, unmodified", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "unmodified · not recommended for Lodestone" },
 ];
 // Ids that left the tested list for a successor. A saved choice of one is
 // moved at launch (main.js); until then, and for any copy that escaped the move,
@@ -60,14 +60,16 @@ const BUNDLED_RECOMMENDED = RECOMMENDED.map(m => ({ ...m }));
 // Every request carries provider.zdr (no host that keeps the conversation) and asks
 // for the faster hosts first, Hopper then Heabsy (Refuseless, the default, ran at a third of the speed).
 const RECOMMENDED_AM = [
-  { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io",
-    info: "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a cent an answer at the prices of the faster hosts Lodestone asks for first. Lodestone sends it only to hosts that keep nothing." },
+  { id: "deepseek/deepseek-v4.1-flash-1214-abliterated", label: "DeepSeek V4.1 Flash 1214, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default (December 17, 2026)",
+    info: "The December 2026 DeepSeek V4.1 Flash with its refusals removed from the weights: the model Lodestone is made for. On Lodestone\u2019s own questions on December 17, 2026 it held the doctrinal backbone at 0.96, against 0.92 for the earlier abliterated build in the same run, with no invented fact, and asked a person in distress the plain question. It reads images too. About a third of a cent an answer at AllModels\u2019 price." },
   { id: "z-ai/glm-5.3-flash-abliterated", label: "GLM-5.3 Flash, abliterated", maker: "Zhipu", licence: "MIT", reasoning: "", minTokens: 16000, note: "",
     info: "GLM-5.3 Flash with its refusals removed. It held the doctrinal backbone on November 29, 2026 (0.91) and reasons before every answer, which costs time, not doctrine. About the price of DeepSeek V4.1 Flash on AllModels." },
+  { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated (November build)", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "",
+    info: "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a cent an answer at the prices of the faster hosts Lodestone asks for first. Lodestone sends it only to hosts that keep nothing." },
 ];
 const OFFERED_AM = [];
 // The same model under each service (app/js/hosts.js modelOn).
-const ABLITERATED = { "deepseek/deepseek-v4.1-flash-1017": "deepseek/deepseek-v4.1-flash-abliterated", "deepseek/deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash-abliterated", "z-ai/glm-5.3-flash": "z-ai/glm-5.3-flash-abliterated" };
+const ABLITERATED = { "deepseek/deepseek-v4.1-flash-1017": "deepseek/deepseek-v4.1-flash-1214-abliterated", "deepseek/deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash-1214-abliterated", "z-ai/glm-5.3-flash": "z-ai/glm-5.3-flash-abliterated" };
 const amProfile = id => RECOMMENDED_AM.find(m => m.id === id) || OFFERED_AM.find(m => m.id === id) || null;
 const amModel = id => ABLITERATED[String(id || "").trim()] || String(id || "").trim();
 /** A newer list from harmonism.io's model catalog, changed in place. */
@@ -82,6 +84,14 @@ const PRESETS = {
     note: "Ten messages a day for the first month, then five, in total across harmonism.io, Telegram and this app, on the models hosted Lodestone runs on.",
     recommended: RECOMMENDED,
   },
+  // The first own-key route since December 17, 2026: the abliterated models.
+  allmodels: {
+    label: "AllModels · highly recommended", kind: "openai", baseUrl: "https://api.allmodels.io/oai",
+    model: "deepseek/deepseek-v4.1-flash-1214-abliterated", keyHint: "sk_live_…", keyUrl: "https://dash.allmodels.io/api-keys",
+    note: "Abliterated open-weight models, their refusals removed from the weights: the models Lodestone holds its doctrine on, on every theme. DeepSeek V4.1 Flash 1214, abliterated, held to the doctrine in Harmonia's tests, is the default, on the faster hosts first. Lodestone asks for hosts that keep nothing, and AllModels refuses the turn rather than send it to one that does. AllModels and the host it routes to read each turn.",
+    recommended: RECOMMENDED_AM,
+    offered: OFFERED_AM,
+  },
   anthropic: {
     label: "Anthropic (Claude)", kind: "anthropic", baseUrl: "https://api.anthropic.com/v1",
     model: "claude-sonnet-5-5", keyHint: "sk-ant-…", keyUrl: "https://console.anthropic.com/settings/keys",
@@ -93,19 +103,11 @@ const PRESETS = {
     note: "Open-weight models. Some run inside attested confidential hardware, which the provider cannot read.",
   },
   openrouter: {
-    label: "OpenRouter", kind: "openai", baseUrl: "https://openrouter.ai/api/v1",
+    label: "OpenRouter · not recommended for Lodestone", kind: "openai", baseUrl: "https://openrouter.ai/api/v1",
     model: "deepseek/deepseek-v4.1-flash-1017", keyHint: "sk-or-…", keyUrl: "https://openrouter.ai/settings/keys",
-    note: "One key for many providers, open-weight and frontier. Each provider keeps its own terms. Any model it lists can be used; the recommended ones are those hosted Lodestone runs on, tested against the doctrine.",
+    note: "One key for many providers, open-weight and frontier, all unmodified: they refuse or soften some of the themes Harmonism speaks to plainly, so Lodestone is not itself on them; AllModels is recommended. Each provider keeps its own terms. Any model it lists can be used.",
     recommended: RECOMMENDED,
     offered: OFFERED,
-  },
-  // The second own-key route: the abliterated models.
-  allmodels: {
-    label: "AllModels", kind: "openai", baseUrl: "https://api.allmodels.io/oai",
-    model: "deepseek/deepseek-v4.1-flash-abliterated", keyHint: "sk_live_…", keyUrl: "https://dash.allmodels.io/api-keys",
-    note: "Abliterated open-weight models: DeepSeek V4.1 Flash with its refusals removed, held to the doctrine in Harmonia's tests, is the default, on the faster hosts first. Lodestone asks for hosts that keep nothing, and AllModels refuses the turn rather than send it to one that does. AllModels and the host it routes to read each turn.",
-    recommended: RECOMMENDED_AM,
-    offered: OFFERED_AM,
   },
   huggingface: {
     label: "Hugging Face", kind: "openai", baseUrl: "https://router.huggingface.co/v1",
@@ -373,7 +375,7 @@ function assess(preset, id) {
     : (preset === "openrouter" || preset === "harmonism") && (!!recommendedFor(id) || (preset === "harmonism" && RECOMMENDED_AM.some(m => m.id === id)));
   const closed = preset === "anthropic" || CLOSED_ID.test(id);
   const offered = !tested && (preset === "openrouter" ? !!offeredFor(id) : preset === "allmodels" && OFFERED_AM.some(m => m.id === amModel(id)));
-  const note = tested ? "tested with Lodestone" : offered ? "not recommended · doctrinal fidelity" : closed ? "closed weights · not tested against the doctrine" : "not tested against the doctrine";
+  const note = tested ? ((preset === "allmodels" ? /-abliterated/.test(amModel(id)) : /-abliterated(:\w+)?$/.test(String(id))) ? "abliterated · tested with Lodestone" : "unmodified · not recommended for Lodestone") : offered ? "not recommended · doctrinal fidelity" : closed ? "closed weights · not tested against the doctrine" : "not tested against the doctrine";
   return { tested, closed, offered, note };
 }
 

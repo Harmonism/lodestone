@@ -420,7 +420,7 @@ export async function clearByok() {
 async function underOwnModel(req, key) {
   if (!req) return req;
   const host = hostOfKey(key);
-  const m = modelOn(host, await byokModel()) || modelOn(host, req.model) || (host === "allmodels" ? "deepseek/deepseek-v4.1-flash-abliterated" : "deepseek/deepseek-v4.1-flash-1017");
+  const m = modelOn(host, await byokModel()) || modelOn(host, req.model) || (host === "allmodels" ? "deepseek/deepseek-v4.1-flash-1214-abliterated" : "deepseek/deepseek-v4.1-flash-1017");
   // The server's own provider object stands when it was built for the same service and model (its pinned hosts).
   const same = m === req.model && req.provider && (host === "openrouter" ? "data_collection" in req.provider : "zdr" in req.provider);
   const out = { ...req, provider: same ? req.provider : { ...HOSTS[host].privacy, ...(HOSTS[host].order ? { order: HOSTS[host].order } : {}) } };

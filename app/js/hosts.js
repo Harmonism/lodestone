@@ -1,5 +1,10 @@
 // hosts.js — the services Lodestone rents a model from under the practitioner's own key (November 29, 2026).
 //
+// December 17, 2026: AllModels first. Lodestone is Lodestone, faithful to its doctrine on the themes an
+// unmodified model refuses or softens, only on an abliterated model; DeepSeek V4.1 Flash 1214, abliterated,
+// is the default. OpenRouter stays for closed and unmodified models, web search and Grok's voices, marked
+// not recommended for Lodestone. What follows is the November text.
+//
 // OpenRouter is the first: the unmodified models, fastest on the hosts it pins, with
 // web search ("Look this up") and Grok's voices. AllModels is the second: abliterated
 // open weights, tested against the doctrine on November 29, 2026, every request with
@@ -22,7 +27,7 @@ export const HOSTS = {
     privacy: { data_collection: "deny" }, search: true, voice: true,
   },
 };
-export const DEFAULT_HOST = "openrouter";
+export const DEFAULT_HOST = "allmodels";
 
 /** Which service a key belongs to: OpenRouter's begin sk-or-, AllModels' sk_live_ or sk_test_; a key of another shape is taken as OpenRouter's. */
 export function hostOfKey(key) {
@@ -37,11 +42,11 @@ export const keyLooksWhole = key => /^sk-or-[A-Za-z0-9_-]{20,}$|^sk_(live|test)_
 // The same model under each service: the unmodified release on OpenRouter, its
 // abliteration on AllModels. A saved choice follows the key to its service.
 const ABLITERATED = {
-  "deepseek/deepseek-v4.1-flash-1017": "deepseek/deepseek-v4.1-flash-abliterated",
-  "deepseek/deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash-abliterated",
+  "deepseek/deepseek-v4.1-flash-1017": "deepseek/deepseek-v4.1-flash-1214-abliterated",
+  "deepseek/deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash-1214-abliterated",
   "z-ai/glm-5.3-flash": "z-ai/glm-5.3-flash-abliterated",
 };
-const UNMODIFIED = { "deepseek/deepseek-v4.1-flash-abliterated": "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash-abliterated": "z-ai/glm-5.3-flash" };
+const UNMODIFIED = { "deepseek/deepseek-v4.1-flash-1214-abliterated": "deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash-abliterated": "deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash-abliterated": "z-ai/glm-5.3-flash" };
 /** `id` as `host` serves it; "" where that service has no such model (the caller then takes its default). */
 export function modelOn(host, id) {
   id = String(id || "").trim();

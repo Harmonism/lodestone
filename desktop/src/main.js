@@ -213,6 +213,14 @@ function migrateRetiredRemote() {
     const c = cfg[k];
     if (c && typeof c.model === "string" && remote.RETIRED[c.model.trim()]) { cfg[k] = { ...c, model: remote.RETIRED[c.model.trim()] }; moved = true; }
   }
+  // December 17, 2026: AllModels' default moves once to the 1214 build; a model chosen afterwards stays.
+  if (!cfg.flash1214Moved) {
+    for (const k of ["remote", "remoteSaved"]) {
+      const c = cfg[k];
+      if (c && c.preset === "allmodels" && String(c.model || "").trim() === "deepseek/deepseek-v4.1-flash-abliterated") { cfg[k] = { ...c, model: "deepseek/deepseek-v4.1-flash-1214-abliterated" }; moved = true; }
+    }
+    cfg.flash1214Moved = true; moved = true;
+  }
   if (moved) saveCfg();
 }
 

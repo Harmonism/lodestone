@@ -57,7 +57,7 @@ export const TIERS = {
     backbone: "server", rag: { k: 5, maxChars: 12000 }, maxTokens: 1200,
   },
   openrouter: {
-    label: "My own key: OpenRouter or AllModels", sub: "No daily limit; you pay the service for what you use. OpenRouter first: DeepSeek V4.1 Flash and the other models hosted Lodestone runs on, tested against the doctrine, with web search and Grok's voices. AllModels for the same models with their refusals removed. The service and the host it routes to read each message.",
+    label: "My own key: AllModels or OpenRouter", sub: "No daily limit; you pay the service for what you use. AllModels first, highly recommended: abliterated models, their refusals removed from the weights, on which Lodestone holds its doctrine on every theme; DeepSeek V4.1 Flash 1214 is the default. OpenRouter for closed and unmodified models, web search and Grok's voices: not recommended for Lodestone, as they refuse or soften some themes. The service and the host it routes to read each message.",
     engine: "openrouter", models: [], ctx: RENTED_CTX,
     backbone: "full", rag: { k: 5, maxChars: 12000 }, maxTokens: 1200,
   },

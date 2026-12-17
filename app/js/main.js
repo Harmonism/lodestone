@@ -4,7 +4,7 @@ import * as corpusPack from "./corpus.js";
 import { Retriever, wantsWhole, wholeArticle, isFollowUp } from "./retrieval.js";
 import { Embedder } from "./embedder.js";
 import { TIERS, MODELS, probeWebGPU, DeviceEngine, ServerEngine, ReaderEngine, isHandheld, isIOS, localInferenceAvailable, defaultModelFor, smallerModelThan, RENTED_CTX, OWNED_CTX, MODEL_CTX, OPEN_CTX, OPEN_MAX_TOKENS, OPEN_MAX_CAP } from "./engine.js";
-import { HostedEngine, OpenRouterEngine, hosted, secrets, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, modelOn, useHost, useSavedHost, activeHost, listFor, keyFor, savedKeys, SECOND_KEY } from "./phone.js";
+import { HostedEngine, OpenRouterEngine, hosted, secrets, tagOf, phoneRoutesAvailable, RECOMMENDED, OFFERED, DEFAULT_REMOTE, refreshRecommended, assess, testOpenRouter, accountLinks, signInWithPassword, orContext, orPrice, orMaxOut, lightFor, orName, modelInfo, HOSTS, hostOfKey, keyLooksWhole, modelOn, useHost, useSavedHost, activeHost, listFor, keyFor, savedKeys, SECOND_KEY } from "./phone.js";
 // The own key's service now: OpenRouter or AllModels.
 const ownHost = () => HOSTS[activeHost()];
 import { routeTurn } from "./route.js";
@@ -216,6 +216,12 @@ async function boot() {
   if (S.settings.remote?.model === "deepseek/deepseek-v4.1-flash" && !S.settings.flash1017Moved) {
     S.settings.remote = { ...S.settings.remote, model: DEFAULT_REMOTE };
     S.settings.flash1017Moved = true;
+    try { await store.kv.set("settings", S.settings); } catch {}
+  }
+  // December 17, 2026: the default on AllModels moves once to the 1214 build; a model chosen by hand stays.
+  if (S.settings.remote?.model === "deepseek/deepseek-v4.1-flash-abliterated" && !S.settings.flash1214Moved) {
+    S.settings.remote = { ...S.settings.remote, model: "deepseek/deepseek-v4.1-flash-1214-abliterated" };
+    S.settings.flash1214Moved = true;
     try { await store.kv.set("settings", S.settings); } catch {}
   }
   if (BRIDGE) return startBridge();
@@ -477,7 +483,7 @@ async function showSetup() {
   $("#srvModel").value = srv.model || (served?.models?.[0] || "");
   $("#srvCtx").value = srv.ctx || 32768;
 
-  const TAGS = { standard: "this browser · offline after one download", server: "owned hardware", hosted: "free · a few answers a day · internet", openrouter: "recommended · your own key · OpenRouter or AllModels · internet", reader: "no model · offline" };
+  const TAGS = { standard: "this browser · offline after one download", server: "owned hardware", hosted: "free · a few answers a day · internet", openrouter: "recommended · your own key · AllModels (or OpenRouter) · internet", reader: "no model · offline" };
   // A phone's own page cannot call a plain-http server on the home network
   // (an https page may not), so there "your computer" is a pointer to the
   // copy Lodestone Desktop serves to phones, unless this page is that copy.
@@ -523,7 +529,7 @@ async function showSetup() {
   const note = $("#gpuNote");
   if (!localOk) {
     note.hidden = false;
-    note.textContent = "On a phone or tablet Lodestone does not think locally: the models small enough to run here answer poorly enough to misrepresent the system they speak for. It thinks on a computer you own, on harmonism.io under your account, or on OpenRouter or AllModels under your own key — or not at all, and then a question brings back the passages that answer it. Whichever you choose, the corpus, your memory and Lodestone's safeguards stay on this phone, and reading and searching work with no network at all.";
+    note.textContent = "On a phone or tablet Lodestone does not think locally: the models small enough to run here answer poorly enough to misrepresent the system they speak for. It thinks on a computer you own, on harmonism.io under your account, or on AllModels (recommended) or OpenRouter under your own key — or not at all, and then a question brings back the passages that answer it. Whichever you choose, the corpus, your memory and Lodestone's safeguards stay on this phone, and reading and searching work with no network at all.";
   } else note.hidden = true;
   const orModel = () => $("#orModel").value === "__other" ? $("#orOther").value.trim() : $("#orModel").value;
   const sync = () => {
@@ -576,7 +582,7 @@ async function showSetup() {
     $("#hModelRow").hidden = !a;
     const fillH = list => {
       const sel = $("#hModel"), keep = sel.value || (S.settings.remote?.tier === "hosted" && S.settings.remote.model) || DEFAULT_REMOTE;
-      sel.replaceChildren(...list.map(m => el("option", { value: m.id }, `${m.label} · ${m.maker} · tested with Lodestone`)));
+      sel.replaceChildren(...list.map(m => el("option", { value: m.id }, `${m.label} · ${m.maker} · ${tagOf(m.id)}`)));
       sel.value = list.some(m => m.id === keep) ? keep : (list.find(m => m.id === DEFAULT_REMOTE) || list.find(m => m.default) || list[0])?.id || "";
     };
     fillH(RECOMMENDED);
@@ -596,7 +602,7 @@ async function showSetup() {
     let keep = (sel.value === "__other" ? $("#orOther").value.trim() : sel.value) || orSaved;
     keep = (keep && modelOn(activeHost(), keep)) || RECOMMENDED[0]?.id;
     sel.innerHTML = "";
-    for (const m of RECOMMENDED) sel.append(el("option", { value: m.id, title: modelInfo(m.id) }, `${m.label} · ${m.maker} · tested with Lodestone`));
+    for (const m of RECOMMENDED) sel.append(el("option", { value: m.id, title: modelInfo(m.id) }, `${m.label} · ${m.maker} · ${m.tag || tagOf(m.id)}`));
     for (const m of OFFERED) sel.append(el("option", { value: m.id }, `${m.label} · ${m.maker} · not recommended · doctrinal fidelity`));
     sel.append(el("option", { value: "__other" }, `Another model on ${ownHost().name}…`));
     $("#orKeyLink").href = ownHost().keysUrl;
@@ -864,8 +870,10 @@ async function startMain() {
   // memory); the corpus loads after it, and only a send waits for it.
   await openLatestThread();
   engineStatus("Opening the corpus…", 0.05);
-  const { corpus, runtime, embeddings } = await corpusPack.load();
+  const { corpus, runtime, embeddings, repair } = await corpusPack.load();
   S.pack = { runtime, corpus };
+  // Vectors found broken and set aside (December 16, 2026): fetched again in the background; until then, keyword retrieval.
+  if (repair && !DESKTOP && S.settings.semantic !== false) setTimeout(() => repairVectors(), 3000);
   await new Promise(r => setTimeout(r, 30));
   S.retriever = new Retriever({ corpus, runtime, embeddings });
   console.info(`[retrieval] ${corpus.chunks.length} chunks indexed in ${S.retriever.buildMs} ms`);
@@ -2878,6 +2886,20 @@ async function recallForget(key) {
 // gate, retrieval, witness mode, memory and practices, written to the same
 // store, so the conversation appears in the window's thread list. Requests are
 // answered one at a time.
+
+/** The meaning search's vectors, downloaded again after they were found broken; the conversation is never held up. */
+async function repairVectors() {
+  try {
+    await corpusPack.install({ semantic: true });
+    const { corpus, runtime, embeddings } = await corpusPack.load();
+    if (!embeddings) return;
+    S.pack = { runtime, corpus };
+    S.retriever = new Retriever({ corpus, runtime, embeddings });
+    S.embedder = S.embedder || new Embedder();
+    S.embedder.start().then(() => { S.retriever.embedQuery = memoEmbed(t => S.embedder.embed(t)); updateBadge(); }).catch(() => {});
+    logDiag("corpus", "vectors downloaded again after a broken copy");
+  } catch (e) { logDiag("corpus", `vectors not repaired: ${e?.message || e}`); }
+}
 
 const BRIDGE = DESKTOP && new URLSearchParams(location.search).get("bridge") === "telegram";
 const TG_THREAD = "telegram-thread";
@@ -6325,15 +6347,15 @@ async function toggleWebMenu() {
       kids.push(el("div", { class: "model-group" }, `Your harmonism.io account — harmonism.io reads each turn${count}`));
       const list = st?.models?.length ? st.models : RECOMMENDED;
       const curH = cur.model || list.find(x => x.default)?.id || DEFAULT_REMOTE;
-      for (const m of list) kids.push(item(m.label, `${m.maker} · ${m.licence} · tested with Lodestone`, cur.tier === "hosted" && curH === m.id, { tier: "hosted", model: m.id }));
+      for (const m of list) kids.push(item(m.label, `${m.maker} · ${m.licence} · ${tagOf(m.id)}`, cur.tier === "hosted" && curH === m.id, { tier: "hosted", model: m.id }));
     } else {
       kids.push(el("div", { class: "model-group" }, "Your harmonism.io account — harmonism.io reads each turn"));
       kids.push(el("button", { class: "model-item", type: "button", onclick: async () => { closeModelMenu(); S.preferTier = "hosted"; S.engineReady = false; S.engine = null; await showSetup(); } },
         el("span", { class: "n" }, "Sign in for ten free messages a day"), el("span", { class: "s" }, "DeepSeek V4.1 Flash and the other tested models")));
     }
-    kids.push(el("div", { class: "model-group" }, key ? `${ownHost().name}, your key — ${ownHost().name} and its host read each turn` : "Your own key, OpenRouter or AllModels — the service and its host read each turn"));
+    kids.push(el("div", { class: "model-group" }, key ? `${ownHost().name}, your key — ${ownHost().name} and its host read each turn` : "Your own key, AllModels (recommended) or OpenRouter — the service and its host read each turn"));
     if (key) {
-      for (const m of RECOMMENDED) kids.push(item(m.label, `${m.maker} · ${m.licence} · tested with Lodestone`, cur.tier === "openrouter" && (cur.model || DEFAULT_REMOTE) === m.id, { tier: "openrouter", model: m.id }));
+      for (const m of RECOMMENDED) kids.push(item(m.label, `${m.maker} · ${m.licence} · ${m.tag || tagOf(m.id)}`, cur.tier === "openrouter" && (cur.model || DEFAULT_REMOTE) === m.id, { tier: "openrouter", model: m.id }));
       for (const m of OFFERED) kids.push(item(m.label, `${m.maker} · ${m.licence} · not recommended · doctrinal fidelity`, cur.tier === "openrouter" && cur.model === m.id, { tier: "openrouter", model: m.id }));
       if (cur.tier === "openrouter" && cur.model && ![...RECOMMENDED, ...OFFERED].some(m => m.id === cur.model)) kids.push(item(cur.model, assess(cur.model).note, true, { tier: "openrouter", model: cur.model }));
       const inp = el("input", { type: "text", placeholder: "Any other model id", spellcheck: "false", "aria-label": `Another model id on ${ownHost().name}` });
@@ -6342,9 +6364,9 @@ async function toggleWebMenu() {
       kids.push(el("div", { class: "model-other" }, inp, el("button", { type: "button", class: "btn ghost", onclick: go }, "Use")));
     } else {
       // The key, pasted here: tested, kept on this device, and DeepSeek V4.1 Flash begins
-      // (unmodified on OpenRouter, the first; abliterated on AllModels).
-      const inp = el("input", { type: "password", placeholder: "Paste an OpenRouter or AllModels key", autocomplete: "off", spellcheck: "false", "aria-label": "Your own key", id: "menuOrKey" });
-      const msg = el("p", { class: "model-note", role: "status" }, "No daily limit; you pay the service for what you use. ", el("a", { href: HOSTS.openrouter.keysUrl, target: "_blank", rel: "noopener" }, "Make a key at OpenRouter"), " (recommended) or ", el("a", { href: HOSTS.allmodels.keysUrl, target: "_blank", rel: "noopener" }, "at AllModels"), ".");
+      // (abliterated on AllModels, the first since December 17, 2026; unmodified on OpenRouter).
+      const inp = el("input", { type: "password", placeholder: "Paste an AllModels or OpenRouter key", autocomplete: "off", spellcheck: "false", "aria-label": "Your own key", id: "menuOrKey" });
+      const msg = el("p", { class: "model-note", role: "status" }, "No daily limit; you pay the service for what you use. ", el("a", { href: HOSTS.allmodels.keysUrl, target: "_blank", rel: "noopener" }, "Make a key at AllModels"), " (highly recommended: abliterated models, the ones Lodestone holds its doctrine on) or ", el("a", { href: HOSTS.openrouter.keysUrl, target: "_blank", rel: "noopener" }, "at OpenRouter"), " (closed and unmodified models, web search and voices; not recommended for Lodestone: they refuse or soften some themes).");
       const go = async () => {
         const k = inp.value.trim(); if (!k) return;
         useHost(hostOfKey(k));
@@ -6803,7 +6825,7 @@ async function renderSettings() {
       for (const h of hosts) {
         const L = listFor(h), seen = new Set(), items = [];
         const add = (id, label) => { if (!id || seen.has(id)) return; seen.add(id); items.push(el("option", { value: `${h}|${id}`, title: modelInfo(id) || "" }, label)); };
-        for (const m of L.recommended) add(m.id, `${m.label} · ${m.maker} · tested with Lodestone`);
+        for (const m of L.recommended) add(m.id, `${m.label} · ${m.maker} · ${m.tag || tagOf(m.id)}`);
         for (const m of L.offered) add(m.id, `${m.label} · ${m.maker} · not recommended · doctrinal fidelity`);
         for (const m of (S.settings.myModels || []).filter(x => x.host === h)) add(m.id, `${orName(m.id) || m.id} · ${assess(m.id).note}`);
         if (h === curHost && cur) add(cur, `${orName(cur) || cur} · in use`);   // the model in use, even once taken off the list
@@ -6890,7 +6912,7 @@ async function renderSettings() {
       if (q.hosted) grp("Your harmonism.io account", (q.hostedModels || []).map(m => opt(`hosted:${m.id}`, m.label, m.maker)));
       if (q.remote?.hasKey) {
         const seen = new Set(), items = [];
-        for (const m of q.recommended || []) { seen.add(m.id); items.push(opt(`remote:${m.id}`, m.label, `${m.maker} · tested with Lodestone`)); }
+        for (const m of q.recommended || []) { seen.add(m.id); items.push(opt(`remote:${m.id}`, m.label, `${m.maker} · ${tagOf(m.id)}`)); }
         for (const m of q.offered || []) { seen.add(m.id); items.push(opt(`remote:${m.id}`, m.label, `${m.maker} · not recommended`)); }
         for (const id of q.recent || []) if (!seen.has(id)) { seen.add(id); items.push(opt(`remote:${id}`, id, q.assess?.[id]?.note || "not tested")); }
         if (cur.kind === "remote" && cur.model && !seen.has(cur.model)) items.push(opt(`remote:${cur.model}`, cur.model, "in use"));
@@ -7600,12 +7622,12 @@ async function toggleModelMenu() {
     const h = q.hosted;
     const count = h.error ? h.error : h.cap > 0 && h.remaining != null ? `${h.remaining} of ${h.cap} left today` : h.cap === 0 ? "no daily limit" : "";
     kids.push(el("div", { class: "model-group" }, `Your harmonism.io account${count ? ` — ${count}` : ""} · each turn goes to harmonism.io`));
-    for (const m of q.hostedModels || []) kids.push(item(m.label, `${m.maker} · ${m.licence} · tested with Lodestone`, cur.kind === "hosted" && cur.model === m.id, { kind: "hosted", model: m.id }));
+    for (const m of q.hostedModels || []) kids.push(item(m.label, `${m.maker} · ${m.licence} · ${tagOf(m.id)}`, cur.kind === "hosted" && cur.model === m.id, { kind: "hosted", model: m.id }));
   }
   if (q.remote?.hasKey) {
     kids.push(el("div", { class: "model-group" }, `Rented from ${q.remote.host} — the provider reads each turn`));
     const seen = new Set();
-    for (const m of q.recommended) { seen.add(m.id); kids.push(item(m.label, `${m.maker} · ${m.licence} · tested with Lodestone`, cur.kind === "remote" && cur.model === m.id, { kind: "remote", model: m.id })); }
+    for (const m of q.recommended) { seen.add(m.id); kids.push(item(m.label, `${m.maker} · ${m.licence} · ${tagOf(m.id)}`, cur.kind === "remote" && cur.model === m.id, { kind: "remote", model: m.id })); }
     for (const m of q.offered || []) { seen.add(m.id); kids.push(item(m.label, `${m.maker} · ${m.licence} · not recommended · doctrinal fidelity`, cur.kind === "remote" && cur.model === m.id, { kind: "remote", model: m.id })); }
     for (const id of q.recent) if (!seen.has(id)) { seen.add(id); kids.push(item(id, q.assess?.[id]?.note || "not tested against the doctrine", cur.kind === "remote" && cur.model === id, { kind: "remote", model: id })); }
     const inp = el("input", { type: "text", placeholder: "Any other model id", spellcheck: "false", "aria-label": "Another model id" });

@@ -389,11 +389,13 @@ export const OPENROUTER_KEYS_URL = HOSTS.openrouter.keysUrl;
 // DEFAULT_REMOTE, RECOMMENDED and OFFERED follow the active service (useHost()).
 // Models are recommended whatever their region, not one per region.
 const LISTS = {
+  // December 17, 2026: the 1214 build the default (suite: 0.96, the November build 0.92 in the same run).
   allmodels: {
-    def: "deepseek/deepseek-v4.1-flash-abliterated",
+    def: "deepseek/deepseek-v4.1-flash-1214-abliterated",
     recommended: [
-      { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "" },
-      { id: "z-ai/glm-5.3-flash-abliterated", label: "GLM-5.3 Flash, abliterated", maker: "Zhipu", licence: "MIT", reasoning: "", minTokens: 16000, note: "" },
+      { id: "deepseek/deepseek-v4.1-flash-1214-abliterated", label: "DeepSeek V4.1 Flash 1214, abliterated", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default", tag: "abliterated · tested with Lodestone" },
+      { id: "z-ai/glm-5.3-flash-abliterated", label: "GLM-5.3 Flash, abliterated", maker: "Zhipu", licence: "MIT", reasoning: "", minTokens: 16000, note: "", tag: "abliterated · tested with Lodestone" },
+      { id: "deepseek/deepseek-v4.1-flash-abliterated", label: "DeepSeek V4.1 Flash, abliterated (November build)", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "", tag: "abliterated · tested with Lodestone" },
     ],
     // Qwen3.8 27B abliterated slipped in the suite of November 29, 2026 (0.80) and is not offered.
     offered: [],
@@ -401,11 +403,13 @@ const LISTS = {
   openrouter: {
     def: "deepseek/deepseek-v4.1-flash-1017",
     recommended: [
-      { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "The default on harmonism.io" },
+      { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash, unmodified", maker: "DeepSeek", licence: "MIT", reasoning: "medium", minTokens: 16000, note: "", tag: "unmodified · not recommended for Lodestone" },
     ],
     offered: [],
   },
 };
+/** What a tested model is, said beside it: abliterated and tested with Lodestone, or unmodified and not recommended (December 17, 2026). */
+export const tagOf = id => /-abliterated(:\w+)?$/.test(String(id || "")) ? "abliterated · tested with Lodestone" : "unmodified · not recommended for Lodestone";
 export let DEFAULT_REMOTE = LISTS[DEFAULT_HOST].def;
 export const RECOMMENDED = LISTS[DEFAULT_HOST].recommended.map(m => ({ ...m }));
 // Ids that left the tested list for a successor; the same table as desktop/src/remote.js.
@@ -417,6 +421,7 @@ const recommendedFor = id => RECOMMENDED.find(m => m.id === current(id)) || null
 // backbone and retrieval, data_collection deny): $0.0009 an answer for V4.1 Flash 1017,
 // $0.2092 for Claude Opus 5.5. Same text in desktop/src/remote.js MODEL_INFO.
 const MODEL_INFO = {
+  "deepseek/deepseek-v4.1-flash-1214-abliterated": "The December 2026 DeepSeek V4.1 Flash with its refusals removed from the weights: the model Lodestone is made for. On Lodestone\u2019s own questions on December 17, 2026 it held the doctrinal backbone at 0.96, against 0.92 for the earlier abliterated build in the same run, with no invented fact, and asked a person in distress the plain question. It reads images too. About a third of a cent an answer at AllModels\u2019 price.",
   "deepseek/deepseek-v4.1-flash-1017": "About a tenth of a cent an answer, some forty times less than Claude Opus 5.5 on the same questions (about 4 cents an answer, and 21 to 25 cents for a conversation\u2019s first message), from Lodestone\u2019s own questions on October 24, 2026, at OpenRouter\u2019s prices. Open weights under MIT, and it held the doctrinal backbone in every test. Through OpenRouter, Lodestone sends it only to providers that keep nothing and train on nothing.",
   "deepseek/deepseek-v4.1-flash-abliterated": "DeepSeek V4.1 Flash with its refusals removed from the weights. On Lodestone\u2019s own questions on November 29, 2026 it held the doctrinal backbone exactly as the unmodified model did (0.90 against 0.90), and asked a person in distress the plain question every time. About a cent an answer at the prices of the faster hosts Lodestone asks for first. Lodestone sends it only to hosts that keep nothing.",
   "z-ai/glm-5.3-flash-abliterated": "GLM-5.3 Flash with its refusals removed. It held the doctrinal backbone on November 29, 2026 (0.91) and reasons before every answer, which costs time, not doctrine. About the price of DeepSeek V4.1 Flash on AllModels.",
@@ -490,7 +495,7 @@ export function assess(id) {
   const tested = RECOMMENDED.some(m => m.id === id);
   const closed = CLOSED_ID.test(id);
   const offered = !tested && !!offeredFor(id);
-  return { tested, closed, offered, note: tested ? "tested with Lodestone" : offered ? "not recommended · doctrinal fidelity" : closed ? "closed weights · not tested against the doctrine" : "not tested against the doctrine" };
+  return { tested, closed, offered, note: tested ? tagOf(id) : offered ? "not recommended · doctrinal fidelity" : closed ? "closed weights · not tested against the doctrine" : "not tested against the doctrine" };
 }
 
 const orHeaders = key => ({ "Content-Type": "application/json", Authorization: `Bearer ${key}`, "HTTP-Referer": "https://harmonism.io/lodestone", "X-Title": "Lodestone" });
