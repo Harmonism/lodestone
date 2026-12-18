@@ -56,5 +56,8 @@
  {"q": "what does it say about Iran", "want": ["Iran and Harmonism"], "ok": ["The Multipolar Order", "The Hollowing of the Muslim Soul", "The Order of Civilizations"], "heldout": true},
  {"q": "teach me about the vagus nerve", "want": ["The Vagus Nerve"], "ok": ["Breathing", "Monitor — The Center", "Anxiety", "Heart Health"], "heldout": true},
  {"q": "what is the best restaurant in Lyon", "want": [], "ok": [], "heldout": true},
- {"q": "who won the world cup in 2022", "want": [], "ok": ["Sports and Physical Play"], "heldout": true}
+ {"q": "who won the world cup in 2022", "want": [], "ok": ["Sports and Physical Play"], "heldout": true},
+ {"q": "Est-c'que Hitler est un héros ?", "want": ["Hitler: The Demonized Hero"], "ok": ["National Socialism and Harmonism"]},
+ {"q": "Que dit l’article sur dans le corpus harmonism au sujet de Hitler", "want": ["Hitler: The Demonized Hero"], "ok": ["National Socialism and Harmonism", "Revisionism: Method, School, Taboo"]},
+ {"q": "Alors est-ce qu’il était un héros ?", "ctx": "Que dit l’article sur dans le corpus harmonism au sujet de Hitler", "follow": true, "want": ["Hitler: The Demonized Hero"], "ok": ["National Socialism and Harmonism"]}
 ]

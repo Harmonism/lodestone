@@ -158,6 +158,16 @@ export class Retriever {
       const t = a.t.split(" — ")[0];
       if (this.tokens(t).length >= 2 && this.first.has(i)) this.named.push([" " + words(t) + " ", i]);
     });
+    // A titled subject ("Hitler: The Demonized Hero") names its article on its own when
+    // its words are rare, capitalised names: asking about Hitler names that article.
+    this.subjects = [];
+    this.articles.forEach((a, i) => {
+      const head = a.t.split(":")[0].trim();
+      if (head === a.t || !this.first.has(i)) return;
+      const hs = this.tokens(head);
+      if (!hs.length || hs.length > 2) return;
+      if (hs.every(t => this._tokenRare(t) && this._tokenCap(t) >= 0.7)) this.subjects.push([" " + words(head) + " ", i]);
+    });
     this.buildMs = Math.round(performance.now() - t0);
   }
 
@@ -201,14 +211,18 @@ export class Retriever {
   /** Articles whose title the text names, longest title first (indexes into `articles`). */
   asked(text) {
     const nq = " " + words(text) + " ";
-    return this.named.filter(([t]) => nq.includes(t)).sort((x, y) => y[0].length - x[0].length).map(([, a]) => a);
+    const out = [];
+    for (const [, a] of [...this.named, ...this.subjects].filter(([t]) => nq.includes(t)).sort((x, y) => y[0].length - x[0].length))
+      if (!out.includes(a)) out.push(a);
+    return out;
   }
 
-  /** An orientation line on its own ("*Sub-article of …*"): no heading, short, italic. It carries no content. */
+  /** An orientation line or footer pointer ("*See also: …*"): no substance of its own. */
   _stub(i) {
     const [a, h, s, e] = this.chunks[i];
-    if (h) return false;
     const t = this.articles[a].x.slice(s, e).trim();
+    if (/^\*+\s*See also:/i.test(t)) return true;
+    if (h) return false;
     return t.length < 300 && /^\*[^*]/.test(t);   // 300: build-corpus.py's LEADIN_MAX
   }
 
@@ -228,25 +242,35 @@ export class Retriever {
    * Saudi, Naples — as against rare common words such as "fix" or "issue".
    */
   _names(query) {
-    const N = this.chunks.length, out = new Set();
-    this._cap = this._cap || new Map();
+    const out = new Set();
     for (const t of this.tokens(query)) {
-      const p = this.post.get(t);
-      if (!p || p.length / 2 > N * 0.02) continue;
-      if (!this._cap.has(t)) {
-        let up = 0, all = 0;
-        for (let j = 0; j < p.length; j += 2) {
-          const [a, h, s, e] = this.chunks[p[j]];
-          for (const w of (h + " " + this.articles[a].x.slice(s, e)).match(/[\p{L}\p{M}\p{N}]+/gu) || []) {
-            if (w.length < 3 || stem(norm(w)) !== t) continue;
-            all++; if (/^\p{Lu}/u.test(w)) up++;
-          }
-        }
-        this._cap.set(t, all ? up / all : 0);
-      }
-      if (this._cap.get(t) >= 0.7) out.add(t);
+      if (this._tokenRare(t) && this._tokenCap(t) >= 0.7) out.add(t);
     }
     return out;
+  }
+
+  /** Does a term stand out in the corpus (rare enough to carry the question by itself)? */
+  _tokenRare(t) {
+    const p = this.post.get(t);
+    return !!p && p.length / 2 <= this.chunks.length * 0.02;
+  }
+
+  /** How often the corpus writes a term with a capital, among its matches. */
+  _tokenCap(t) {
+    this._cap = this._cap || new Map();
+    if (!this._cap.has(t)) {
+      const p = this.post.get(t);
+      let up = 0, all = 0;
+      if (p) for (let j = 0; j < p.length; j += 2) {
+        const [a, h, s, e] = this.chunks[p[j]];
+        for (const w of (h + " " + this.articles[a].x.slice(s, e)).match(/[\p{L}\p{M}\p{N}]+/gu) || []) {
+          if (w.length < 3 || stem(norm(w)) !== t) continue;
+          all++; if (/^\p{Lu}/u.test(w)) up++;
+        }
+      }
+      this._cap.set(t, all ? up / all : 0);
+    }
+    return this._cap.get(t);
   }
 
   /** How often a chunk's own text and heading use any of `terms` (title doubling left out). */
