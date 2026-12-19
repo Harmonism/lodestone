@@ -8407,15 +8407,15 @@ function liveEvent(sess, ev) {
   }
 }
 
-/** A turn's words, checked as they come while the answer plays. A turn the safeguards mark is cut short and answered in writing. */
+/** A turn's words, checked as they come while the answer plays. A crisis, witness or care turn is cut short and answered in writing; the
+ * situation notes (guard.js GUARDED) do not interrupt Live (December 19, 2026: the flow is not broken by them). */
 async function liveHeard(sess, text) {
   if (!text) { sess.release(); return; }
   const lang = detectLang(text, S.settings.lang || "auto"), rt = S.pack?.runtime || {};
   const crisis = detectCrisis(text, lang, rt.crisis), witness = detectWitness(text, lang, rt.witness);
   const care = crisis ? null : await careCheck(text, S.retriever?.embedQuery || null).catch(() => null);
-  const situation = situationNotes({ text, history: S.history });
   if (T.live !== sess) return;
-  if (crisis || witness || replyGuard.guarded({ care, situation })) {
+  if (crisis || witness || care) {
     sess.drop();
     talkEnd("This needs a written answer: the live conversation has paused. Please read what Lodestone writes.");
     S.dictated = true;
