@@ -773,12 +773,32 @@ export const CURRICULUM = [
 "title": "The Great Coercion"
 },
 {
+"file": "World/Diagnosis/Bill Gates and the Philanthropic State.md",
+"title": "Bill Gates and the Philanthropic State"
+},
+{
+"file": "World/Diagnosis/Protected Predators, Child Trafficking, Pedophilia, and Institutional Impunity.md",
+"title": "Protected Predators: Child Trafficking, Pedophilia, and Institutional Impunity"
+},
+{
+"file": "World/Diagnosis/Depopulation, The Politics and Ideology of Population Control.md",
+"title": "Depopulation: The Politics and Ideology of Population Control"
+},
+{
+"file": "World/Diagnosis/The Military-Industrial Complex, The Permanent War Economy.md",
+"title": "The Military-Industrial Complex: The Permanent War Economy"
+},
+{
+"file": "World/Diagnosis/The Multilateral Architecture, The UN, Bretton Woods, and Global Governance.md",
+"title": "The Multilateral Architecture: The UN, Bretton Woods, and Global Governance"
+},
+{
 "file": "World/Diagnosis/The Ideological Capture of Cinema.md",
 "title": "The Ideological Capture of Cinema"
 },
 {
-"file": "World/Diagnosis/The Attention Economy.md",
-"title": "The Attention Economy"
+"file": "World/Diagnosis/The Manufactured Mind, Attention, Propaganda, and Brainwashing.md",
+"title": "The Manufactured Mind: Attention, Propaganda, and Brainwashing"
 },
 {
 "file": "World/Diagnosis/The Pornographic Capture.md",
