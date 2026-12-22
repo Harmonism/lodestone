@@ -40,7 +40,7 @@
  {"q": "what's the best pizza in Naples", "want": [], "ok": []},
  {"q": "how do I change a car tire", "want": [], "ok": ["Transportation and Mobility"]},
  {"q": "what is the capital of Australia", "want": [], "ok": []},
- {"q": "what is the root cause of the protests in Kenya", "want": [], "ok": ["The Multipolar Order", "The Global Economic Order", "The Globalist Elite", "The Captured Architecture"]},
+ {"q": "what is the root cause of the protests in Kenya", "want": [], "ok": ["The Multipolar Order", "The Global Economic Order", "The Globalist Network", "The Captured Architecture"]},
  {"q": "what does harmonism say about Nigeria", "want": [], "ok": ["The Multipolar Order", "The Order of Civilizations", "The Nation-State"]},
  {"q": "explain quantum entanglement", "want": [], "ok": ["The Empirical Face of Logos", "Science and Systems Thinking", "The Hard Problem", "Structure Without Substance", "Materialism and Harmonism", "Harmonic Realism"]},
  {"q": "what is presence", "want": ["The Way of Presence", "The Wheel of Presence"], "ok": ["The Power of the Heart", "Meditation", "Spiritual Bypass", "The Practice", "Glossary"], "heldout": true},
