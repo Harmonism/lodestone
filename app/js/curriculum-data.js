@@ -135,8 +135,20 @@ export const CURRICULUM = [
 "title": "The Empirical Face of Logos"
 },
 {
+"file": "Philosophy/Convergences/Fibonacci and the Golden Ratio, What Nature Actually Counts.md",
+"title": "Fibonacci and the Golden Ratio: What Nature Actually Counts"
+},
+{
+"file": "Philosophy/Convergences/The Mandelbrot Set, Infinite Depth from One Rule.md",
+"title": "The Mandelbrot Set: Infinite Depth from One Rule"
+},
+{
 "file": "Philosophy/Convergences/The Axial Age and the Convergence of Cartographies.md",
 "title": "The Axial Age and the Convergence of Cartographies"
+},
+{
+"file": "Philosophy/Convergences/Sacred Calendars, Hijri, Pañcāṅga, Chinese and Gaelic, and the Calendar That Keeps Time.md",
+"title": "Sacred Calendars: Hijri, Pañcāṅga, Chinese and Gaelic, and the Calendar That Keeps Time"
 },
 {
 "file": "Philosophy/Convergences/Harmonism and Sanatana Dharma.md",
@@ -217,6 +229,10 @@ export const CURRICULUM = [
 {
 "file": "Philosophy/Convergences/The Landscape of Navigation Systems.md",
 "title": "The Landscape of Navigation Systems"
+},
+{
+"file": "Philosophy/Convergences/Theosophy, Anthroposophy, and the New Age, A Genealogy of Modern Esoteric Movements.md",
+"title": "Theosophy, Anthroposophy, and the New Age: A Genealogy of Modern Esoteric Movements"
 },
 {
 "file": "Philosophy/Convergences/The Hard Problem and the Harmonist Resolution.md",
@@ -389,6 +405,10 @@ export const CURRICULUM = [
 "title": "The Alchemy of Night and Morning"
 },
 {
+"file": "World/Diagnosis/Circumcision.md",
+"title": "Circumcision: The Cut Without Consent"
+},
+{
 "file": "Wheel of Harmony/health/monitor/Monitor.md",
 "title": "Monitor"
 },
@@ -439,6 +459,10 @@ export const CURRICULUM = [
 {
 "file": "Wheel of Harmony/health/nutrition/Ethics of Eating.md",
 "title": "The Ethics of Eating"
+},
+{
+"file": "World/Diagnosis/The Capture of Animal Food.md",
+"title": "The Capture of Animal Food"
 },
 {
 "file": "Wheel of Harmony/health/nutrition/Protein.md",
@@ -717,8 +741,8 @@ export const CURRICULUM = [
 "title": "The Epistemological Crisis"
 },
 {
-"file": "World/Diagnosis/The Globalist Elite.md",
-"title": "The Globalist Elite"
+"file": "World/Diagnosis/The Globalist Network.md",
+"title": "The Globalist Network"
 },
 {
 "file": "World/Diagnosis/The Captured Architecture.md",
@@ -737,6 +761,10 @@ export const CURRICULUM = [
 "title": "Big Pharma"
 },
 {
+"file": "World/Diagnosis/Oncology and the Sale of Hope.md",
+"title": "Oncology and the Sale of Hope"
+},
+{
 "file": "World/Diagnosis/Vaccination.md",
 "title": "Vaccination"
 },
@@ -753,6 +781,10 @@ export const CURRICULUM = [
 "title": "The Attention Economy"
 },
 {
+"file": "World/Diagnosis/The Pornographic Capture.md",
+"title": "The Pornographic Capture"
+},
+{
 "file": "World/Diagnosis/The Psychology of Ideological Capture.md",
 "title": "The Psychology of Ideological Capture"
 },
@@ -767,6 +799,18 @@ export const CURRICULUM = [
 {
 "file": "World/Diagnosis/The Redefinition of the Human Person.md",
 "title": "The Redefinition of the Human Person"
+},
+{
+"file": "World/Diagnosis/Sexual Realism, The Ontology of the Sexed Body.md",
+"title": "Sexual Realism: The Ontology of the Sexed Body"
+},
+{
+"file": "World/Diagnosis/Gender, The Disinherited Sex.md",
+"title": "Gender: The Disinherited Sex"
+},
+{
+"file": "World/Diagnosis/Racial Realism and the Defense of Civilizational Diversity.md",
+"title": "Racial Realism and the Defense of Civilizational Diversity"
 },
 {
 "file": "World/Diagnosis/The Enslavement of the Mind.md",
@@ -807,6 +851,40 @@ export const CURRICULUM = [
 ]
 },
 {
+"slug": "the-history",
+"title": "The Historical Record",
+"chapters": [
+{
+"file": "World/Diagnosis/The Jewish Question.md",
+"title": "The Jewish Question: A Harmonist Reading"
+},
+{
+"file": "World/Diagnosis/The Protocols of the Elders of Zion, The Pattern and Its Power.md",
+"title": "The Protocols of the Elders of Zion: The Pattern and Its Power"
+},
+{
+"file": "World/Diagnosis/Hitler, The Demonized Hero.md",
+"title": "Hitler: The Demonized Hero"
+},
+{
+"file": "World/Diagnosis/National Socialism and Harmonism.md",
+"title": "National Socialism and Harmonism"
+},
+{
+"file": "World/Diagnosis/The Holocaust Question, Evidence and Negationism.md",
+"title": "The Holocaust Question: Evidence and Negationism"
+},
+{
+"file": "World/Diagnosis/Revisionism, Method, School, Taboo.md",
+"title": "Revisionism: Method, School, Taboo"
+},
+{
+"file": "World/Diagnosis/Orchestrated Mass Migration, The Postwar Machinery of Demographic Change.md",
+"title": "Orchestrated Mass Migration: The Postwar Machinery of Demographic Change"
+}
+]
+},
+{
 "slug": "the-invisible-architecture",
 "title": "The Invisible Architecture",
 "chapters": [
@@ -817,6 +895,10 @@ export const CURRICULUM = [
 {
 "file": "World/Dialogue/Existentialism and Harmonism.md",
 "title": "Existentialism and Harmonism"
+},
+{
+"file": "World/Dialogue/Nihilism and Harmonism, Meaninglessness and the Void.md",
+"title": "Nihilism and Harmonism: Meaninglessness and the Void"
 },
 {
 "file": "World/Dialogue/Post-structuralism and Harmonism.md",
@@ -877,6 +959,10 @@ export const CURRICULUM = [
 {
 "file": "World/Diagnosis/Social Justice.md",
 "title": "Social Justice"
+},
+{
+"file": "World/Diagnosis/A Centre Not Its Own.md",
+"title": "A Centre Not Its Own"
 },
 {
 "file": "World/Dialogue/Transhumanism and Harmonism.md",
@@ -945,8 +1031,16 @@ export const CURRICULUM = [
 "title": "Architecture of Harmony"
 },
 {
+"file": "World/Blueprint/Architecture of Harmony, Design and Comparison.md",
+"title": "Architecture of Harmony: Design and Comparison"
+},
+{
 "file": "World/Blueprint/The Harmonic Civilization.md",
 "title": "The Harmonic Civilization"
+},
+{
+"file": "World/Blueprint/Sacred Architecture.md",
+"title": "Sacred Architecture"
 },
 {
 "file": "World/Blueprint/The Foundations.md",
@@ -959,6 +1053,10 @@ export const CURRICULUM = [
 {
 "file": "World/Blueprint/Architecture of Contribution.md",
 "title": "The Architecture of Contribution"
+},
+{
+"file": "World/Blueprint/Communities That Held.md",
+"title": "Communities That Held"
 },
 {
 "file": "World/Blueprint/The Form Most Aligned.md",
@@ -1011,6 +1109,10 @@ export const CURRICULUM = [
 {
 "file": "World/Blueprint/Medicine Under Logos.md",
 "title": "Medicine Under Logos"
+},
+{
+"file": "World/Blueprint/The Gap and the Signal.md",
+"title": "The Gap and the Signal"
 }
 ]
 },
@@ -1029,6 +1131,10 @@ export const CURRICULUM = [
 {
 "file": "World/Civilizations/France and Harmonism.md",
 "title": "France and Harmonism"
+},
+{
+"file": "World/Civilizations/Germany and Harmonism.md",
+"title": "Germany and Harmonism"
 },
 {
 "file": "World/Civilizations/Spain and Harmonism.md",
@@ -1059,12 +1165,24 @@ export const CURRICULUM = [
 "title": "Mexico and Harmonism"
 },
 {
+"file": "World/Civilizations/Costa Rica and Harmonism.md",
+"title": "Costa Rica and Harmonism"
+},
+{
 "file": "World/Civilizations/Brazil and Harmonism.md",
 "title": "Brazil and Harmonism"
 },
 {
 "file": "World/Civilizations/Peru and Harmonism.md",
 "title": "Peru and Harmonism"
+},
+{
+"file": "World/Civilizations/Chile and Harmonism.md",
+"title": "Chile and Harmonism"
+},
+{
+"file": "World/Civilizations/Uruguay and Harmonism.md",
+"title": "Uruguay and Harmonism"
 }
 ]
 },
@@ -1157,6 +1275,10 @@ export const CURRICULUM = [
 {
 "file": "World/Dialogue/The Sovereign Refusal.md",
 "title": "The Sovereign Refusal"
+},
+{
+"file": "World/Dialogue/Whistleblowing, The Sovereign Word Against Concealed Power.md",
+"title": "Whistleblowing: The Sovereign Word Against Concealed Power"
 },
 {
 "file": "World/Frontiers/Inference Sovereignty.md",

@@ -229,7 +229,8 @@ def url_for(relpath: str) -> str:
 
 # The sitting's curriculum (December 13, 2026): the Living Book's volumes and chapters, in the library's
 # order, read from harmonia-astro/scripts/generate-book.py (BOOKS, a literal) without importing it, and
-# written beside the app as js/curriculum-data.js. A chapter the pack does not carry is left out.
+# written beside the app as js/curriculum-data.js. A chapter the pack does not carry, or one whose file
+# or title touches a held subject (kept out of the public source), is left out.
 def write_curriculum(astro: Path, article_paths, dest: Path):
     import ast
     src = (astro / "scripts" / "generate-book.py").read_text(encoding="utf-8")
@@ -238,7 +239,9 @@ def write_curriculum(astro: Path, article_paths, dest: Path):
     have, out = set(article_paths), []
     for slug, b in books.items():
         chs = ([b["intro_chapter"]] if b.get("intro_chapter") else []) + [c for part in b.get("parts", []) for c in part["chapters"]] + list(b.get("chapters", []))
-        chs = [{"file": c["file"], "title": c["title"]} for c in chs if c["file"] in have]
+        chs = [c for c in chs if c["file"] in have
+               and not (HOLD_SUBJECT_RE and (HOLD_SUBJECT_RE.search(c["file"]) or HOLD_SUBJECT_RE.search(c["title"])))]
+        chs = [{"file": c["file"], "title": c["title"]} for c in chs]
         if chs: out.append({"slug": slug, "title": b["title"], "chapters": chs})
     text = ("// curriculum-data.js — written by tools/build-corpus.py from harmonia-astro/scripts/generate-book.py (BOOKS). Do not edit by hand.\n"
             "export const CURRICULUM = " + json.dumps(out, ensure_ascii=False, indent=0) + ";\n")
