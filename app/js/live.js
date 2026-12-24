@@ -51,6 +51,16 @@ function heardPart(text, share) {
   return n ? words.slice(0, n).join(" ").replace(/[,;:.!?…]*$/, "") + "…" : "";
 }
 
+// "Let me check that article", and the turn ends there with no search called: the person waited for an answer that was
+// never coming until they asked again (December 24, 2026). Read on the last sentence of a short answer, never a question.
+const PROMISE = /(?:let me|i'll|i will|i'm going to|allow me to) (?:just |quickly )?(?:check|look|see|find|search|pull|read|open|consult)|(?:one|just a|give me a) (?:moment|second|sec|minute)|^(?:checking|looking)|je (?:regarde|vérifie|cherche|consulte)|(?:laisse|laissez)[- ]moi (?:\S+ )?(?:regarder|vérifier|voir|chercher|consulter)|je vais (?:\S+ )?(?:regarder|vérifier|voir|chercher|consulter)|un (?:instant|momento?|attimo)|(?:déjame|dejame|déjeme|voy a) (?:ver|buscar|mirar|comprobar|consultar|revisar)|deixa-?(?: ?me)? (?:ver|procurar|verificar)|vou (?:ver|procurar|verificar)|einen (?:moment|augenblick)|ich (?:schaue|sehe|prüfe|suche)|lass mich (?:\S+ )?(?:nachsehen|nachschauen|schauen|sehen|prüfen)|fammi (?:vedere|controllare|cercare)|(?:دعني|دعيني|سأ)\s?(?:أتحقق|أبحث|أنظر|أرى|تحقق|بحث|نظر)|لحظة/i;
+export function promisesToLook(said) {
+  const s = String(said || "").replace(/’/g, "'").trim();
+  if (!s || s.split(/\s+/).length > 16 || /[?؟]\s*$/.test(s)) return false;
+  return PROMISE.test(s.split(/(?<=[.!…])\s+/).pop().trim());
+}
+const LOOK_NOW = "\n\n<look_now>\nYou have just told the person that you would look, and called nothing. Call search_corpus now, then answer them from what it returns. Do not announce it again. If nothing needs looking up, go straight on to the answer.\n</look_now>";
+
 const joinSaid = (a, b) => [a, b].filter(Boolean).join(" ");
 
 /** Grok Voice's voices, as xAI lists them for this key: [{ voice_id, name, language }]. */
@@ -94,7 +104,7 @@ function fromPcm16(buf) {
 /**
  * One live conversation. `onEvent(ev)`:
  *   { type: "ready" }                               connected and configured
- *   { type: "phase", phase }                        "listening" | "hearing" | "thinking" | "speaking"
+ *   { type: "phase", phase }                        "listening" | "hearing" | "thinking" | "looking" | "speaking"
  *   { type: "heard", text, itemId }                 the practitioner's words, written out by the server
  *   { type: "said", text, status }                  what Lodestone said in one answer (status: completed | cancelled | incomplete)
  *   { type: "tool", name, args, callId }            a tool call: answer with toolResult()
@@ -109,6 +119,9 @@ export class LiveSession {
     // One answer can span several responses: a word while it looks, the search, then the answer. It is kept whole.
     this.turnSaid = ""; this.calls = 0; this.createAfter = false; this.respAudio = 0; this.heard = null; this.pending = null; this.dropped = false;
     this.turn = 0; this.callTurn = new Map();
+    // A search owes an answer (December 24, 2026): until it is given, a noise, an empty reply or a lost request is followed
+    // by asking for it again, `tries` times at most, once nothing has come for `watchMs`.
+    this.owed = false; this.tries = 0; this.nudged = false; this.hearing = false; this.watchT = null; this.watchMs = 3500;
   }
 
   /**
@@ -117,7 +130,7 @@ export class LiveSession {
    */
   async start({ key, stream, ctx, instructions, voice = "ara", lang = null, tools = [], keyterms = [], fetchImpl, WebSocketImpl = globalThis.WebSocket }) {
     const token = await clientSecret(key, { fetchImpl });
-    this.ctx = ctx;
+    this.ctx = ctx; this.instructions = instructions;
     const ws = this.ws = new WebSocketImpl(`${WSS}?model=${encodeURIComponent(LIVE_MODEL)}`, [`xai-client-secret.${token}`]);
     ws.binaryType = "arraybuffer";
     await new Promise((resolve, reject) => {
@@ -173,7 +186,7 @@ export class LiveSession {
         // New instructions refused mid-conversation: the conversation goes on under the ones it has.
         else if (this.updating) { this.updating = false; this.onEvent({ type: "note", message: `instructions not updated: ${m}` }); }
         // Stopping an answer already over, or trimming one already gone, is not worth a word to the practitioner.
-        else if (/cancel|no active response|truncat|not found/i.test(m)) this.onEvent({ type: "note", message: m });
+        else if (/cancel|active response|truncat|not found/i.test(m)) this.onEvent({ type: "note", message: m });
         else this.onEvent({ type: "error", message: m });
         break;
       }
@@ -181,23 +194,26 @@ export class LiveSession {
         // They speak: whatever Lodestone was saying stops now, and its memory keeps only what was heard.
         this.interrupt();
         // A new turn: a search still running for the last one goes back without an answer after it.
-        this.turn++; this.turnSaid = ""; this.createAfter = false;
+        this.turn++; this.turnSaid = ""; this.createAfter = false; this.nudged = false;
+        this.hearing = true; clearTimeout(this.watchT);
         this.gate = "open";
         this.onEvent({ type: "phase", phase: "hearing" });
         break;
       case "input_audio_buffer.speech_stopped":
+        this.hearing = false; this.watch();   // words are answered by the server itself; a noise is not
         this.onEvent({ type: "phase", phase: "thinking" });
         break;
       case "conversation.item.input_audio_transcription.completed":
         this.onEvent({ type: "heard", text: String(ev.transcript || "").trim(), itemId: ev.item_id });
         break;
-      case "response.created": this.inResponse = true; this.said = ""; this.calls = 0; this.respAudio = 0; this.heard = null; break;
+      case "response.created": clearTimeout(this.watchT); this.inResponse = true; this.said = ""; this.calls = 0; this.respAudio = 0; this.heard = null; break;
       case "response.output_item.added": if (ev.item?.type === "message" || ev.item?.role === "assistant") { this.item = ev.item?.id || ev.item_id || null; this.itemStart = 0; } break;
       case "response.output_audio.delta": case "response.audio.delta": if (ev.delta) this.audio(fromPcm16(unb64(ev.delta))); break;
       case "response.output_audio_transcript.delta": this.said += ev.delta || ""; break;
       case "response.function_call_arguments.done": {
         let args = {}; try { args = JSON.parse(ev.arguments || "{}"); } catch {}
         this.calls++; this.callTurn.set(ev.call_id, this.turn);
+        if (ev.name === "search_corpus") { this.owed = true; this.tries = 0; }
         this.onEvent({ type: "tool", name: ev.name, args, callId: ev.call_id });
         break;
       }
@@ -208,18 +224,29 @@ export class LiveSession {
         let said = this.said.trim();
         if (this.heard != null && this.respAudio > 0) said = heardPart(said, this.heard / this.respAudio);
         this.said = ""; this.heard = null;
-        if (this.calls && st === "completed") {
+        if (this.calls && st !== "cancelled") {
           // A tool was called: the answer goes on in the next response, once its result is in.
           this.turnSaid = joinSaid(this.turnSaid, said);
-          if (this.createAfter) { this.createAfter = false; this.send({ type: "response.create" }); }
+          if (this.createAfter) { this.createAfter = false; this.create(); }
+          if (!this.sources.length) this.rest();
           break;
         }
         this.createAfter = false;
+        if (st === "completed" && !this.owed && !this.nudged && promisesToLook(said)) {
+          // It said it would look and called nothing: it is made to look now, once a turn, and what it said is kept with the answer.
+          this.nudged = true; this.turnSaid = joinSaid(this.turnSaid, said);
+          this.send({ type: "response.create", response: { instructions: (this.instructions || "") + LOOK_NOW } });
+          break;
+        }
+        if (this.owed) {
+          if (st === "completed" && (said || this.respAudio > 0)) this.owed = false;
+          else this.watch();   // nothing was said, or it was cut off: asked for again unless new words are answered first
+        }
         const prefix = this.turnSaid; this.turnSaid = "";
         // Written faster than it is spoken: kept once it has been heard, or as far as it was heard if cut off.
         if (this.sources.length && st === "completed") { this.pending = { prefix, said, total: this.respAudio, start: this.itemStart }; break; }
         this.emitSaid(joinSaid(prefix, said), st);
-        if (!this.sources.length) this.onEvent({ type: "phase", phase: "listening" });
+        if (!this.sources.length) this.rest();
         break;
       }
     }
@@ -245,16 +272,30 @@ export class LiveSession {
       this.sources = this.sources.filter(s => s !== src);
       if (this.sources.length || this.inResponse) return;
       this.flush("completed");
-      this.onEvent({ type: "phase", phase: "listening" });
+      this.rest();
     };
     this.onEvent({ type: "phase", phase: "speaking" });
+  }
+  /** Quiet: listening, or still looking for the answer a search owes. */
+  rest() { if (!this.hearing) this.onEvent({ type: "phase", phase: this.owed ? "looking" : "listening" }); }
+  /** Asks for the answer, and watches that it comes. */
+  create() { this.send({ type: "response.create" }); this.watch(); }
+  watch() {
+    clearTimeout(this.watchT);
+    if (!this.owed || this.closed) return;
+    this.watchT = setTimeout(() => {
+      if (this.closed || !this.owed || this.inResponse || this.hearing || this.callTurn.size) return;   // a search still running asks when it is done
+      if (this.tries >= 2) { this.owed = false; if (!this.sources.length) this.rest(); this.onEvent({ type: "note", message: "a search was left without an answer" }); return; }
+      this.tries++; this.onEvent({ type: "note", message: "the answer to a search is asked for again" });
+      this.create();
+    }, this.watchMs);
   }
   /** The turn passed the checks: what was held plays, and what follows plays as it comes. */
   release() { clearTimeout(this.holdT); if (this.gate !== "held") return; this.gate = "open"; const h = this.held; this.held = []; for (const f of h) this.play(f); }
   /** The turn was marked: nothing of this answer is heard, and the answer is stopped. */
   drop() {
     clearTimeout(this.holdT); this.gate = "dropping"; this.held = [];
-    this.dropped = true; this.pending = null; this.turnSaid = ""; this.said = "";
+    this.dropped = true; this.owed = false; clearTimeout(this.watchT); this.pending = null; this.turnSaid = ""; this.said = "";
     this.stopAudio();
     if (this.inResponse) this.send({ type: "response.cancel" });
   }
@@ -284,19 +325,20 @@ export class LiveSession {
   toolResult(callId, output) {
     this.send({ type: "conversation.item.create", item: { type: "function_call_output", call_id: callId, output: typeof output === "string" ? output : JSON.stringify(output) } });
     const stale = this.callTurn.has(callId) && this.callTurn.get(callId) !== this.turn; this.callTurn.delete(callId);
-    if (stale) return;   // they spoke since: what they said now is answered, not the old question
+    if (stale) { this.watch(); return; }   // they spoke since: what they said now is answered, not the old question; a noise is not, and the watch asks
+    if (this.callTurn.size) return;   // another search of this turn is still running: one answer, after both
     // A new response cannot start while the one that called the tool is still open: it starts when that one is done.
-    if (this.inResponse) this.createAfter = true; else this.send({ type: "response.create" });
+    if (this.inResponse) this.createAfter = true; else this.create();
   }
   /** Another microphone stream in place of the first (one that gave no sound). */
   useStream(stream) { if (this.closed || !this.ctx || !this.node) return; try { this.src?.disconnect(); } catch {} this.src = this.ctx.createMediaStreamSource(stream); this.src.connect(this.node); }
   /** New instructions mid-conversation (a change of language); the rest of the session is left as it is. */
-  update(instructions) { if (this.closed || !instructions) return; this.updating = true; this.send({ type: "session.update", session: { instructions } }); }
+  update(instructions) { if (this.closed || !instructions) return; this.updating = true; this.instructions = instructions; this.send({ type: "session.update", session: { instructions } }); }
   close() {
     if (this.closed) return;
     this.flush("cancelled", true);
     this.closed = true;
-    clearTimeout(this.holdT); this.stopAudio();
+    clearTimeout(this.holdT); clearTimeout(this.watchT); this.stopAudio();
     try { this.port?.close(); } catch {}
     try { this.src?.disconnect(); } catch {}
     try { this.node?.disconnect(); } catch {}

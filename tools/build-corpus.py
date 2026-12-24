@@ -299,6 +299,8 @@ def main():
             "d": str(meta.get("domain") or ""),
             "l": str(meta.get("content_layer") or ""),
             "s": str(meta.get("doctrinal_status") or ""),
+            "pd": str(meta.get("published") or ""),
+            "ud": str(meta.get("updated") or ""),
             "w": indexer.compute_weight(meta),
             "g": [str(t) for t in tags][:12],
             "x": text,

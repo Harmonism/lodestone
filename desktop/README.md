@@ -202,7 +202,7 @@ npm install
 rm -rf site-en && mkdir site-en && tar xzf ../.site-packs/en.tar.gz -C site-en
 python3 -c "import json;p=json.load(open('../.site-packs/index.json'))['packs']['en'];json.dump({'lang':'en','sha256':p['sha256'],'built_at':p['built_at'],'files':p['files'],'size':p['size']},open('site-en/.pack.json','w'))"
 npm start                                   # dev run
-npm run dist:linux && npm run dist:win      # on Linux (Windows needs 32- and 64-bit Wine)
+npm run dist:linux && npm run dist:win      # on Linux (Windows needs 32- and 64-bit Wine); from a Mac release: ../tools/cloud-installers.sh
 ./build-mac.sh                              # on a Mac (or ./build-dmg-linux.sh on Linux)
 npm run release                             # copies installers into release/
 ```

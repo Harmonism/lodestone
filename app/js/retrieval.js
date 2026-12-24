@@ -305,7 +305,7 @@ export class Retriever {
    *   prior = article indexes the previous reply was given, lifted when context is carried.
    * @returns {{hits: object[], mode: string, none: boolean}} none: the corpus holds nothing close to the question.
    */
-  async retrieve(query, { k = 3, maxChars = 4200, perArticle = 2, context = "", follow = false, prior = [] } = {}) {
+  async retrieve(query, { k = 3, maxChars = 4200, perArticle = 2, context = "", follow = false, prior = [], semanticMs = 0 } = {}) {
     // A short question is usually a follow-up ("why?", "and then?") that only
     // makes sense with the previous turn attached. But a short question can also
     // be completely specific — "Explain Tawhid." is two tokens — and attaching
@@ -318,7 +318,8 @@ export class Retriever {
     if (context && (follow || (this.tokens(query).length < 3 && !this._isSpecific(query)))) { q = context + " " + query; carried = true; }
     const [kw, sem] = await Promise.all([
       this.bm25(q),
-      this.semantic(q).catch(e => { this.semanticError = String(e && e.message || e); return []; }),
+      // By voice nobody waits twenty seconds for the meaning model (semanticMs): past it, the words alone answer.
+      (semanticMs ? Promise.race([this.semantic(q), new Promise((_, no) => setTimeout(() => no(new Error("semantic search too slow")), semanticMs))]) : this.semantic(q)).catch(e => { this.semanticError = String(e && e.message || e); return []; }),
     ]);
     const asked = this.asked(query).slice(0, 2);
     // Nothing in the corpus is close: say so rather than hand over the least-distant passages.

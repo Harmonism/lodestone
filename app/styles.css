@@ -281,6 +281,7 @@ button:focus-visible { outline: 1.5px solid color-mix(in srgb, var(--text-muted)
 .lib-list li { border-bottom: 1px solid var(--border); }
 .lib-list li button { width: 100%; text-align: left; background: none; border: 0; padding: 9px 4px; }
 .lib-list li button small { display: block; color: var(--text-muted); font-size: .76rem; }
+.lib-list li button small.lib-date { font-variant-numeric: tabular-nums; }
 .lib-list li.group { font-family: var(--font-header); color: var(--text-heading); font-size: 1.1rem; padding: 14px 4px 4px; border: 0; }
 .reader-meta { color: var(--text-muted); font-size: .8rem; margin-bottom: 12px; }
 .reader .prose { font-size: 1.02rem; line-height: 1.72; }
@@ -1123,16 +1124,20 @@ html.foot-held .composer { padding-bottom: 6px; }
 }
 @media (min-width: 761px) { #btnLibrarySide { display: none; } }
 /* v92: on a phone, Settings beside the conversations and Your path beside a new
-   conversation, one tap each from the chat; the Library and the vault stay at the
-   foot of the conversations. */
+   conversation, one tap each from the chat; the vault stays at the foot of the
+   conversations. v168: the Library beside Your path. */
 .top-phone { display: none; }
 @media (max-width: 760px) {
-  .topbar { grid-template-columns: 84px minmax(0, 1fr) 84px; }
+  .topbar { grid-template-columns: 80px minmax(0, 1fr) 120px; gap: 4px; }
   .top-left .top-actions { display: flex; margin-left: 0; }
   .top-left .top-actions > :not(#btnSettings) { display: none; }
-  .top-right { gap: 2px; }
+  .top-left, .top-left .top-actions, .top-right { gap: 0; }
+  .topbar .title { gap: 6px; }
+  .topbar .title > div { min-width: 0; }
+  .topbar .badge { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }   /* one line, whatever the route's name */
   .top-phone { display: inline-flex; align-items: center; justify-content: center; }
 }
+@media (max-width: 380px) { .topbar .mini-sprite { display: none; } }   /* three buttons on the right: the name and the route keep their room */
 /* v92: what Lodestone has learned, read and corrected in place. */
 .learned-notes { position: relative; font-size: .92rem; line-height: 1.55; }
 .learned-notes.clamped { max-height: 15.5em; overflow: hidden; }
@@ -1410,7 +1415,7 @@ html:not(.composer-chips) #modelRow, html:not(.composer-chips) #voiceWrap { disp
    conversations menu (where Settings is) and New conversation; no Wheel, path,
    library, cards, attach, look-up or voice-conversation buttons. */
 :root.simple #btnMe, :root.simple #btnLibrary, :root.simple #btnSite, :root.simple #btnSettings,
-:root.simple #btnPathTop, :root.simple #btnPathSide, :root.simple #btnLibrarySide, :root.simple #btnVaultSide, :root.simple #openReadings,
+:root.simple #btnPathTop, :root.simple #btnLibraryTop, :root.simple #btnPathSide, :root.simple #btnLibrarySide, :root.simple #btnVaultSide, :root.simple #openReadings,
 :root.simple #checkins, :root.simple #levelUp, :root.simple #syncBanner,
 :root.simple .empty .hint, :root.simple .greet-open,
 :root.simple #attachBtn, :root.simple #webBtn, :root.simple #talkBtn, :root.simple #costLine { display: none !important; }

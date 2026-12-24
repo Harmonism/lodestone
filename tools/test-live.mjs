@@ -138,5 +138,53 @@ t(sent[0]?.binary === 1024, "the microphone goes out as raw PCM16");
   const { _test } = await import(dir + "/live.js");
   t(_test.heardPart("a b c d", 1) === "a b c d" && _test.heardPart("a b, c d", 0.5) === "a b…" && _test.heardPart("a b", 0) === "", "heardPart");
 }
+// a search is always followed by its answer, without being asked again (December 24, 2026)
+{
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const open = async () => { const ev = []; const l = new LiveSession(e => ev.push(e)); l.watchMs = 30;
+    await l.start({ key: "xai-KEY", stream: {}, ctx: new FakeCtx(), instructions: "INS", tools: [], fetchImpl, WebSocketImpl: FakeWS }); sent.length = 0; return { ev, l, k: sock }; };
+  const creates = () => sent.filter(x => x.type === "response.create");
+  const say = (k, words) => { k.server({ type: "response.created" }); k.server({ type: "response.output_audio_transcript.delta", delta: words }); };
+  const call = (k, id) => k.server({ type: "response.function_call_arguments.done", name: "search_corpus", arguments: "{}", call_id: id });
+  const done = (k, status = "completed") => k.server({ type: "response.done", response: { status } });
+  const speak = k => { k.server({ type: "input_audio_buffer.speech_started" }); k.server({ type: "input_audio_buffer.speech_stopped" }); };
+  // a noise while it searches: the server answers nothing to it, and the question is still answered
+  let x = await open(); speak(x.k); say(x.k, "Let me check."); call(x.k, "n1"); done(x.k); speak(x.k); x.l.toolResult("n1", "p"); await wait(60);
+  t(creates().length >= 1, "a noise during the search does not lose the answer"); x.l.close();
+  // a noise as the answer begins: cut, then taken up again
+  x = await open(); speak(x.k); say(x.k, "Let me check."); call(x.k, "n2"); done(x.k); x.l.toolResult("n2", "p"); x.k.server({ type: "response.created" });
+  speak(x.k); done(x.k, "cancelled"); const c0 = creates().length; await wait(60);
+  t(creates().length > c0, "an answer cut by a noise is taken up again"); x.l.close();
+  // real words during the search: the server answers them itself, nothing is added
+  x = await open(); speak(x.k); say(x.k, "Let me check."); call(x.k, "n3"); done(x.k); speak(x.k); say(x.k, "Sure, another subject."); x.l.toolResult("n3", "p"); done(x.k); await wait(80);
+  t(creates().length === 0, "new words answered: the old question is not answered on top"); x.l.close();
+  // it says it will look and calls nothing: it is made to look, once
+  for (const w of ["Let me check that article for you.", "Je regarde ça tout de suite.", "Déjame ver.", "Einen Moment, ich schaue nach."]) {
+    x = await open(); speak(x.k); say(x.k, w); done(x.k);
+    t(creates().length === 1 && creates()[0].response?.instructions.startsWith("INS") && /search_corpus/.test(creates()[0].response.instructions), "a promise to look with no search: " + w);
+    x.k.server({ type: "response.created" }); x.k.server({ type: "response.output_audio_transcript.delta", delta: w }); done(x.k);
+    t(creates().length === 1, "made to look once, never in a loop"); 
+    t(x.ev.at(-1).phase === "listening", "then it listens"); x.l.close();
+  }
+  for (const w of ["Yes, I'm here.", "Shall I check the article?", "The Wheel has eight pillars, and Presence is the one at the centre of them all."]) {
+    x = await open(); speak(x.k); say(x.k, w); done(x.k); t(creates().length === 0, "an ordinary answer is left alone: " + w); x.l.close();
+  }
+  // two searches at once: one answer, after both results
+  x = await open(); speak(x.k); say(x.k, ""); call(x.k, "p1"); call(x.k, "p2"); done(x.k); x.l.toolResult("p1", "a");
+  t(creates().length === 0, "two searches: no answer after the first result"); x.l.toolResult("p2", "b");
+  t(creates().length === 1, "one answer after both"); x.l.close();
+  // while it looks it never says it is listening
+  x = await open(); speak(x.k); say(x.k, "Let me check."); x.k.server(pcm(2400)); call(x.k, "q1"); done(x.k); for (const y of [...x.l.sources]) y.onended?.();
+  t(x.ev.at(-1).type === "phase" && x.ev.at(-1).phase === "looking", "while it searches the bar says so: " + x.ev.at(-1).phase);
+  x.l.toolResult("q1", "p"); x.k.server({ type: "response.created" }); x.k.server({ type: "response.output_audio_transcript.delta", delta: "Here it is." }); done(x.k);
+  t(x.ev.at(-1).phase === "listening", "answered: it listens"); 
+  const n = creates().length; await wait(80); t(creates().length === n, "nothing more is asked once answered");
+  // an empty answer to a search is asked for again, twice at most, then it listens
+  speak(x.k); say(x.k, ""); call(x.k, "e1"); done(x.k); x.l.toolResult("e1", "p"); const m = creates().length;
+  for (let i = 0; i < 5; i++) { x.k.server({ type: "response.created" }); done(x.k); await wait(45); }
+  t(creates().length === m + 2 && x.ev.at(-1).phase === "listening", "an empty answer asked again twice at most: " + (creates().length - m)); 
+  x.k.server({ type: "error", error: { message: "Conversation already has an active response in progress" } });
+  t(x.ev.at(-1).type === "note", "an answer already under way is no reason to end the conversation"); x.l.close();
+}
 s.close();
 console.log(`${ok} passed, ${bad} failed`);

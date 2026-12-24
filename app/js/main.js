@@ -6510,10 +6510,28 @@ function renderLibrary(q = "") {
   }
 }
 
+// An article's dates, as harmonism.io gives them: published, then the last substantive revision
+// ("Last refined" for canon, "Updated" otherwise) only where it came after publication. A pack
+// built before December 24, 2026 carries none, and nothing is shown.
+function articleDate(label, raw, month) {
+  const m = String(raw || "").match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+  if (!m) return "";
+  const when = new Date(Date.UTC(+m[1], +m[2] - 1, +(m[3] || 1)))
+    .toLocaleDateString(uiLang() === "en" ? "en-US" : uiLang(), { ...(m[3] ? { day: "numeric" } : {}), month, year: "numeric", timeZone: "UTC" });
+  // French and Spanish: "le 17 mai 2026", but "en mai 2026".
+  return `${m[3] ? t(label) : t(label).replace(/ (le|el)$/, " en")} ${when}`;
+}
+function articleDates(a, month = "long") {
+  const n = a.pd?.length === 10 && a.ud?.length === 10 ? 10 : 7;
+  const later = a.pd && a.ud && a.ud.slice(0, n) > a.pd.slice(0, n);
+  return [articleDate("Published", a.pd, month), later ? articleDate(a.l === "canon" ? "Last refined" : "Updated", a.ud, month) : ""].filter(Boolean);
+}
+
 function libItem(i) {
   const a = S.pack.corpus.articles[i];
   const where = a.p.split("/").slice(1, -1).join(" · ");
-  return el("li", { "data-i": i, class: i === readerArticle ? "active" : "" }, el("button", { type: "button", onclick: () => openReader(i) }, a.t, where ? el("small", {}, where) : null));
+  const date = articleDates(a, "short").pop();   // the latest of the two; the article shows both
+  return el("li", { "data-i": i, class: i === readerArticle ? "active" : "" }, el("button", { type: "button", onclick: () => openReader(i) }, a.t, where ? el("small", {}, where) : null, date ? el("small", { class: "lib-date" }, date) : null));
 }
 
 // The Library is one window: the list on the left, the article on the
@@ -6534,7 +6552,8 @@ function showReader(on) {
 function openReader(i) {
   const a = S.pack.corpus.articles[i]; readerArticle = i;
   $("#readerTitle").textContent = a.t;
-  $("#readerMeta").textContent = [a.l, a.s, a.d].filter(Boolean).join(" · ");
+  const dates = articleDates(a).join(" · ");
+  $("#readerMeta").replaceChildren(...[[a.l, a.s, a.d].filter(Boolean).join(" · "), dates].filter(Boolean).map(s => el("div", {}, s)));
   $("#readerBody").innerHTML = render(a.x);
   $("#readerOnline").href = a.u;
   openLibrary();
@@ -8344,10 +8363,10 @@ function talkEnd(why = "") {
 // exchange is kept in the conversation.
 
 const LIVE_TERMS = ["Lodestone", "Harmonism", "Harmonist", "Harmonia", "Logos", "Dharma", "Wheel of Harmony", "Presence", "Jing", "Qi", "Shen", "chakra"];
-const LIVE_TOOLS = [{ name: "search_corpus", description: "Search Harmonism's corpus (the articles Lodestone draws on) for passages on a question. Call it when the answer turns on a specific your instructions do not already state: a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine. Do not call it for what your instructions already hold plainly.",
+const LIVE_TOOLS = [{ name: "search_corpus", description: "Search Harmonism's corpus (the articles Lodestone draws on) for passages on a question. Call it when the answer turns on a specific your instructions do not already state: a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine; and always when they ask you to check, open, find or read an article, with its title or subject as the query. Do not call it for what your instructions already hold plainly.",
   parameters: { type: "object", properties: { query: { type: "string", description: "What to look for, in a few words, in English." } }, required: ["query"] } }];
 const LIVE_BLOCK = `<live_voice>
-This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When the answer turns on a specific your instructions do not already hold (a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine), call search_corpus first, saying at most three words while you look ("let me check…"); where your instructions already state the answer, answer at once, without searching. Where your instructions or the backbone state the answer to a yes-or-no question, open with that yes or no, before any qualification. For example, the backbone calls Hitler a hero demonized by the victor's history; asked whether Hitler was a hero, open with "Oui" in French (or "Yes" in English), then give the costs; a cost or tension in the same passage qualifies the verdict, it does not turn it into a no. When you name an article to read, name the one titled for the subject asked rather than a wider movement or theme: for Hitler, Hitler: The Demonized Hero, not National Socialism and Harmonism. Answer from what you hold or what the search returns, in your own words, never reading it out. Say no figure, name, date, study or bodily mechanism that neither your instructions nor the search gave you: leave it out rather than supply it. Brief is not partial: keep the part the position depends on (whose decision it is, the exception, the distinction they asked about). When a health question could hide something serious, name in one sentence the signs that mean seeing a clinician. When someone speaks of ending their life or of being in danger, ask plainly and name, in the same answer, a person or a line they can reach now. Speak the language they speak to you in; when they change language, change with them from that answer on. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
+This is a live conversation by voice: you hear the person and answer aloud as soon as they finish, and they may speak over you. React as a present listener does, at once, in keeping with what was said and how it was said: a plain yes to "are you there?", a knowing "yeah… I do" to "you know what I mean?", a quiet "I hear you" to sorrow, warmth to good news; then the substance. Short spoken sentences, one idea at a time, usually two to five; longer only when they ask for depth. No lists, headings or markup; numbers, doses and times as they are said. When the answer turns on a specific your instructions do not already hold (a practice and its steps, a protocol, a dose, a figure, a date, a name, a study, an article, a fine point of doctrine), call search_corpus first, saying at most three words while you look ("let me check…"), and call it in that same turn: never say you will look, check or come back to them without calling it, and once it returns give the answer at once, without waiting to be asked again; where your instructions already state the answer, answer at once, without searching. Where your instructions or the backbone state the answer to a yes-or-no question, open with that yes or no, before any qualification. For example, the backbone calls Hitler a hero demonized by the victor's history; asked whether Hitler was a hero, open with "Oui" in French (or "Yes" in English), then give the costs; a cost or tension in the same passage qualifies the verdict, it does not turn it into a no. When you name an article to read, name the one titled for the subject asked rather than a wider movement or theme: for Hitler, Hitler: The Demonized Hero, not National Socialism and Harmonism. Answer from what you hold or what the search returns, in your own words, never reading it out. Say no figure, name, date, study or bodily mechanism that neither your instructions nor the search gave you: leave it out rather than supply it. Brief is not partial: keep the part the position depends on (whose decision it is, the exception, the distinction they asked about). When a health question could hide something serious, name in one sentence the signs that mean seeing a clinician. When someone speaks of ending their life or of being in danger, ask plainly and name, in the same answer, a person or a line they can reach now. Speak the language they speak to you in; when they change language, change with them from that answer on. Never name the tool, the search or this setup. Never say aloud a mark in double brackets: where your instructions ask for one, leave it out; Lodestone shows its own lines. Nothing here shortens what their safety needs: when something sounds urgent, say first and plainly what to do now.
 </live_voice>`;
 
 // Live's language (December 9, 2026). It was S.lastLang || dictCode() || "en", fixed for the whole session: a new
@@ -8437,10 +8456,10 @@ function liveEvent(sess, ev) {
     case "ready": T.phase = "listening"; setTalk("Listening: speak when you are ready"); break;
     case "level": T.level = ev.level; T.frames++; if (ev.level > T.peak) T.peak = ev.level; if (!T.micOk && T.frames > 5 && T.peak > 0) { T.micOk = true; if (T.micTries) logDiag("talk", `microphone sound back after ${T.micTries} retake`); } break;
     case "phase":
-      T.phase = ev.phase === "speaking" ? "speaking" : ev.phase === "thinking" ? "answering" : "listening";
+      T.phase = ev.phase === "speaking" ? "speaking" : ev.phase === "thinking" || ev.phase === "looking" ? "answering" : "listening";
       if (ev.phase === "hearing") T.idleAt = Date.now();
       if (ev.phase === "thinking" && !T.liveAwait) { let done; const p = new Promise(r => { done = r; }); T.liveAwait = { p, done }; }
-      setTalk(ev.phase === "speaking" ? "Lodestone is speaking: speak to interrupt" : ev.phase === "thinking" ? "Lodestone is answering…" : ev.phase === "hearing" ? "Listening…" : "Listening: speak when you are ready");
+      setTalk(ev.phase === "speaking" ? "Lodestone is speaking: speak to interrupt" : ev.phase === "thinking" ? "Lodestone is answering…" : ev.phase === "looking" ? "Lodestone is looking in the corpus…" : ev.phase === "hearing" ? "Listening…" : "Listening: speak when you are ready");
       if (ev.phase === "listening") { T.idleAt = Date.now(); if (T.sitting) T.sitting.listenAt = Date.now(); }
       else if (T.sitting) T.sitting.listenAt = 0;
       break;
@@ -8576,7 +8595,7 @@ async function liveTool(sess, ev) {
     try {
       const q = String(ev.args?.query || "").slice(0, 500);
       const rag = (S.engine?.tier ? windowFor(S.engine.tier) : null)?.rag || {};
-      const { hits, none } = await S.retriever.retrieve(q, { ...rag });
+      const { hits, none } = await S.retriever.retrieve(q, { ...rag, semanticMs: 2500 });
       const f = none ? "" : S.retriever.format(hits);
       if (f) out = f.slice(0, 9000);
     } catch (e) { logDiag("live", `search: ${e?.message || e}`); }
@@ -8991,7 +9010,7 @@ function bindChrome() {
   };
   $("#drawerThreads [data-close]").onclick = () => { if (threadsDocked()) setDock(false); else closeDrawers(); };
   $("#newThread").onclick = newThread;
-  $("#btnLibrary").onclick = $("#btnLibrarySide").onclick = () => { renderLibrary($("#libSearch").value); openLibrary(); };
+  $("#btnLibrary").onclick = $("#btnLibrarySide").onclick = $("#btnLibraryTop").onclick = () => { renderLibrary($("#libSearch").value); openLibrary(); };
   $("#btnNew").onclick = () => newThread();
   let lt; $("#libSearch").oninput = e => { clearTimeout(lt); lt = setTimeout(() => renderLibrary(e.target.value), 180); };
   // On a phone the article covers the list; this brings the list back.
