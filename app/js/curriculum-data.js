@@ -749,6 +749,10 @@ export const CURRICULUM = [
 "title": "The Captured Architecture"
 },
 {
+"file": "World/Diagnosis/The Globalist Agenda.md",
+"title": "The Globalist Agenda: What the Network Wants"
+},
+{
 "file": "World/Diagnosis/Criminal Networks.md",
 "title": "Criminal Networks"
 },
@@ -799,6 +803,10 @@ export const CURRICULUM = [
 {
 "file": "World/Diagnosis/The Manufactured Mind, Attention, Propaganda, and Brainwashing.md",
 "title": "The Manufactured Mind: Attention, Propaganda, and Brainwashing"
+},
+{
+"file": "World/Diagnosis/The Fear Apparatus.md",
+"title": "The Fear Apparatus: The Manufacture of Fear and the Governance of Consent"
 },
 {
 "file": "World/Diagnosis/The Pornographic Capture.md",
