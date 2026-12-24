@@ -56,7 +56,7 @@ node tools/embed-corpus.mjs            # a few minutes on Apple Silicon; optiona
 
 Any file with `publication_hold: true` in its frontmatter is excluded wherever it sits. The build lists every exclusion and its reason in `app/corpus/exclusions.txt`. It also flags, without excluding, any included title that touches a held subject (`tools/hold-subject.local`, a local list never published). The first build (23 Sep 2026) included 408 articles and 11,374 passages (11.8 MB) and flagged none.
 
-Rebuild after any deploy that changes articles. Practitioners are not pushed updates. Their app shows a newer pack only when they ask, and downloads it only when they confirm (SDIP invariant: practitioner-initiated update).
+Rebuild after any deploy that changes articles. The corpus follows the app: a new version of the web app asks once for the current pack as it opens and takes it in the background (`corpusFollowsApp` in `main.js`), and Lodestone Desktop's download of a new version brings the pack with it. A pack published without a new version waits until the practitioner presses *Check for updates*.
 
 ## Ways to run it
 
@@ -209,5 +209,5 @@ What stays absent is retention by design: no streaks, no counts of days, no scor
 | Corpus-grounded retrieval | ✔ hybrid, on device |
 | Refusal-direction stripped | ◐ available on an owned computer with any abliterated GGUF; some defaults are the vendors' own weights, chosen on the fidelity suite · ✘ rented routes |
 | No telemetry | ✔ |
-| Practitioner-initiated update | ✔ |
+| Practitioner-initiated update | ✔ Lodestone Desktop · ◐ web app: a new version installs itself and brings the current corpus; between versions the corpus moves only when asked |
 | Open-source harness | ✔ plain files, CC0 like the framework repository |

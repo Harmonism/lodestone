@@ -45,9 +45,17 @@ class Updates {
     return json ? res.json() : res;
   }
 
-  /** The corpus folder to serve: the updated one when complete, else the shipped one. */
+  /**
+   * The corpus folder to serve: the updated one when complete, else the shipped one. A new
+   * version ships its own corpus, so an updated one built before it no longer stands in its place.
+   */
   corpusRoot() {
-    return CORPUS_FILES.slice(0, 2).every(f => fs.existsSync(path.join(this.corpusDir, f))) ? this.corpusDir : this.bundledCorpus;
+    if (!CORPUS_FILES.slice(0, 2).every(f => fs.existsSync(path.join(this.corpusDir, f)))) return this.bundledCorpus;
+    this.shippedNewer ??= this.builtAt(this.bundledCorpus) > this.builtAt(this.corpusDir);
+    return this.shippedNewer ? this.bundledCorpus : this.corpusDir;
+  }
+  builtAt(dir) {
+    try { return Date.parse(JSON.parse(fs.readFileSync(path.join(dir, "runtime.json"), "utf8")).pack.built_at) || 0; } catch { return 0; }
   }
 
   localRuntime() {
@@ -152,8 +160,17 @@ class Updates {
     if (emb && files.includes("embeddings.bin")) fs.writeFileSync(path.join(staging, "embeddings.json"), JSON.stringify(emb));
     fs.rmSync(this.corpusDir, { recursive: true, force: true });
     fs.renameSync(staging, this.corpusDir);
+    this.shippedNewer = null;   // compared again
     onProgress({ phase: "corpus", done: files.length + 1, total: files.length + 1 });
     return runtime.pack;
+  }
+
+  /** The corpus that goes with a new version: downloaded when harmonism.io holds another. Returns whether it was. */
+  async corpusWithApp(onProgress = () => {}) {
+    const { pack } = await this.get("corpus/runtime.json");
+    if (pack.corpus_hash === this.localRuntime()?.corpus_hash) return false;
+    await this.updateCorpus(onProgress);
+    return true;
   }
 
   /** Download and install one language of the library (or a newer English). */

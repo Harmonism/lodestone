@@ -1,5 +1,5 @@
 // corpus.js — the downloadable corpus pack. Fetched once, kept on the device,
-// updated only when the practitioner chooses (SDIP invariant: practitioner-initiated update).
+// updated with a new version of the app (main.js corpusFollowsApp) or when the practitioner asks.
 
 import { blobs, kv } from "./store.js";
 

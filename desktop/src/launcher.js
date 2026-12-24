@@ -436,7 +436,7 @@ function renderApp() {
     box.append(el("span", {}, `Lodestone ${appReady.version} is downloaded. ${how}`),
       el("button", { class: "primary", onclick: installApp }, L.platform.startsWith("mac") ? "Quit and open the disk image" : "Install"));
   } else if (a?.newer) {
-    box.append(el("span", {}, `Lodestone ${a.latest} is available${a.released ? `, released ${day(a.released)}` : ""}.`),
+    box.append(el("span", {}, `Lodestone ${a.latest} is available${a.released ? `, released ${day(a.released)}` : ""}. It brings the current corpus with it.`),
       el("button", { class: "primary", disabled: libBusy, onclick: downloadApp }, `Download · ${gb(a.size)}`));
   } else if (a?.latest) box.append(el("span", { class: "ok-box" }, "This is the newest version."));
   else if (remote) box.append(el("span", { class: "fine" }, "harmonism.io does not list a newer version for this computer."));
@@ -446,8 +446,8 @@ async function downloadApp() {
   libBusy = true; renderLibrary();
   $("#adl").hidden = false; $("#appError").hidden = true; $("#abar").style.width = "0";
   const r = await D.downloadApp();
-  libBusy = false; $("#adl").hidden = true;
-  if (r.ok) appReady = r;
+  libBusy = false; $("#adl").hidden = true; $("#cdl").hidden = true;
+  if (r.ok) { appReady = r; if (r.corpus) { L = await D.library(); if (remote) remote.corpus.newer = false; } }
   else if (r.needsLogin) $("#login").hidden = false;
   else if (!/abort/i.test(r.message)) { $("#appError").hidden = false; $("#appError").textContent = r.message; }
   renderLibrary();
@@ -555,6 +555,7 @@ $("#lpause").onclick = () => D.cancelDownload();
 function libraryProgress(p) {
   if (p.app) return progressTo("#abar", "#abarText")(p);
   if (p.phase === "corpus") {
+    $("#adl").hidden = true; $("#cdl").hidden = false;   // also when it follows the app's own download
     $("#cbar").style.width = (p.done / p.total * 100).toFixed(0) + "%";
     $("#cbarText").textContent = p.file ? `Downloading ${p.file === "corpus.json" ? "the articles" : "the search vectors"}…` : "Checking…";
   } else if (p.lang) {

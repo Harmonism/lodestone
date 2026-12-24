@@ -874,6 +874,7 @@ async function startMain() {
   S.pack = { runtime, corpus };
   // Vectors found broken and set aside (December 16, 2026): fetched again in the background; until then, keyword retrieval.
   if (repair && !DESKTOP && S.settings.semantic !== false) setTimeout(() => repairVectors(), 3000);
+  else if (!DESKTOP) setTimeout(() => corpusFollowsApp(), 3000);
   await new Promise(r => setTimeout(r, 30));
   S.retriever = new Retriever({ corpus, runtime, embeddings });
   console.info(`[retrieval] ${corpus.chunks.length} chunks indexed in ${S.retriever.buildMs} ms`);
@@ -7013,8 +7014,8 @@ async function renderSettings() {
         ? `Lodestone${S.desktopVersion ? " " + S.desktopVersion : ""}. Retrieval, the safeguards and memory run on this computer; each turn's question and context go to ${S.where}, which answers it. There is no telemetry. Lodestone, the corpus and the library update only when you ask.`
         : `Lodestone${S.desktopVersion ? " " + S.desktopVersion : ""}. Inference, retrieval and memory run on this computer. There is no telemetry. Lodestone, the corpus and the library update only when you ask.`)
     : remoteKind
-    ? `Lodestone${vname(S.appVersion) ? " " + vname(S.appVersion) : ""}. Retrieval, the safeguards and memory run on this device; each turn's question and context go to ${S.engine.where}, which answers it. There is no telemetry. The corpus updates only when you ask it to.`
-    : `Lodestone${vname(S.appVersion) ? " " + vname(S.appVersion) : ""}. Inference, retrieval and memory run on hardware you own. There is no telemetry. The corpus updates only when you ask it to.`;
+    ? `Lodestone${vname(S.appVersion) ? " " + vname(S.appVersion) : ""}. Retrieval, the safeguards and memory run on this device; each turn's question and context go to ${S.engine.where}, which answers it. There is no telemetry. The corpus updates with Lodestone, or when you ask.`
+    : `Lodestone${vname(S.appVersion) ? " " + vname(S.appVersion) : ""}. Inference, retrieval and memory run on hardware you own. There is no telemetry. The corpus updates with Lodestone, or when you ask.`;
   if (!DESKTOP) $("#setCheckUpdate").textContent = "Check for updates";
 }
 
@@ -7047,6 +7048,52 @@ async function updateAndReload(msg) {
     if (reg?.installing || reg?.waiting) await changed;
   } catch (e) { console.warn("[update]", e); }
   location.reload();
+}
+/** The newest corpus, downloaded and put to use without a reload. Resolves to whether its vectors came too. */
+async function takeCorpus(onProgress) {
+  const { semantic } = await corpusPack.install({ semantic: S.settings.semantic !== false, onProgress });
+  const { corpus, runtime, embeddings } = await corpusPack.load();
+  while (S.busy) await new Promise(r => setTimeout(r, 1000));   // never under an answer being written
+  const eq = S.retriever?.embedQuery;
+  S.pack = { runtime, corpus };
+  S.retriever = new Retriever({ corpus, runtime, embeddings });
+  if (eq && embeddings) S.retriever.embedQuery = eq;
+  return semantic;
+}
+/** Settings' one button: the corpus where it is newer, then the app where it is. */
+async function updateLodestone(msg, { corpus, reload }) {
+  if (corpus) {
+    msg.textContent = "Downloading…";
+    try { await takeCorpus((k, f) => (msg.textContent = `Downloading ${k}… ${Math.round(f * 100)}%`)); }
+    catch (e) {
+      console.warn("[corpus update]", e);
+      // With a reload to come, the new version asks for the corpus again as it opens (corpusFollowsApp).
+      if (!reload) { msg.textContent = `No answer from the corpus origin (${e.message}). Offline is fine; try again when connected.`; return; }
+    }
+  }
+  if (reload) return updateAndReload(msg);
+  msg.textContent = "Corpus updated."; renderSettings(); updateBadge();
+}
+/**
+ * A new version of the web app brings the current corpus with it, however the version arrived:
+ * the button in Settings, the Reload bar, or the worker installing itself between two openings.
+ * Asked once per version, in the background; a failure is tried again at the next opening, three
+ * times at most, so a full phone does not download the corpus every time it opens.
+ */
+async function corpusFollowsApp() {
+  try {
+    const v = S.appVersion || await latestAppVersion();
+    const seen = await store.kv.get("corpusFor");
+    if (!v || (seen?.v === v && (seen.done || seen.tries >= 3))) return;
+    const { newer, current } = await corpusPack.checkForUpdate();
+    const wanted = S.settings.semantic !== false;
+    if (!newer && !(wanted && current?.semantic === false)) return void await store.kv.set("corpusFor", { v, done: true });
+    const tries = (seen?.v === v ? seen.tries || 0 : 0) + 1;
+    await store.kv.set("corpusFor", { v, tries });
+    const semantic = await takeCorpus();
+    if (semantic || !wanted) await store.kv.set("corpusFor", { v, done: true });
+    updateBadge(); if (newer) toast("The corpus has been updated.", 5000);
+  } catch (e) { logDiag("corpus", `not updated with the app: ${e?.message || e}`); }
 }
 const reloadButton = (label = "Reload Lodestone") => el("button", { class: "btn ghost", type: "button", onclick: () => location.reload() }, label);
 
@@ -9023,30 +9070,22 @@ function bindChrome() {
     const m = $("#setUpdateMsg");
     if (DESKTOP) return DESKTOP.openUpdates();
     m.textContent = "Asking…";
-    // Lodestone itself first: the newest published version against the one running here.
-    const app = el("p", {});
-    try {
-      const latest = await latestAppVersion();
-      const here = S.appReady || S.appVersion;
-      if (latest && vnum(latest) > vnum(here)) app.append(`Lodestone ${vname(latest)} is available${vname(here) ? ` (this is ${vname(here)})` : ""}. `, el("button", { class: "btn ghost", type: "button", onclick: () => updateAndReload(app) }, "Update and reload"));
-      else if (S.appReady) app.append(`Lodestone ${vname(S.appReady)} is installed and runs after a reload. `, reloadButton());
-      else app.append(`Lodestone is current${vname(here) ? ` (${vname(here)})` : ""}. `, reloadButton());
-    } catch (e) { app.append(`Could not ask harmonism.io for the newest Lodestone (${e.message}). `, reloadButton()); }
-    try {
-      const r = await corpusPack.checkForUpdate();
-      if (!r.newer) { m.replaceChildren(app, el("p", {}, "This device holds the current corpus.")); return; }
-      m.replaceChildren(app, el("p", {}, `A newer corpus exists (${r.remote.articles} articles, built ${new Date(r.remote.built_at).toLocaleDateString()}).`));
-      m.append(" ", el("button", { class: "btn ghost", type: "button", onclick: async () => {
-        m.textContent = "Downloading…";
-        await corpusPack.install({ semantic: S.settings.semantic !== false, onProgress: (k, f) => (m.textContent = `Downloading ${k}… ${Math.round(f * 100)}%`) });
-        const { corpus, runtime, embeddings } = await corpusPack.load();
-        S.pack = { runtime, corpus };
-        const eq = S.retriever?.embedQuery;
-        S.retriever = new Retriever({ corpus, runtime, embeddings });
-        if (eq && embeddings) S.retriever.embedQuery = eq;
-        m.textContent = "Corpus updated."; renderSettings(); updateBadge();
-      } }, "Update now"));
-    } catch (e) { m.replaceChildren(app, el("p", {}, `No answer from the corpus origin (${e.message}). Offline is fine; try again when connected.`)); }
+    // Lodestone and its corpus are one update: asked together, taken with one button.
+    const [app, pack] = await Promise.allSettled([latestAppVersion(), corpusPack.checkForUpdate()]);
+    const here = S.appReady || S.appVersion, latest = app.value;
+    const appNewer = !!latest && vnum(latest) > vnum(here), corpusNewer = !!pack.value?.newer;
+    const appLine = appNewer ? `Lodestone ${vname(latest)} is available${vname(here) ? ` (this is ${vname(here)})` : ""}.`
+      : app.status === "rejected" ? `Could not ask harmonism.io for the newest Lodestone (${app.reason?.message}).`
+      : S.appReady ? `Lodestone ${vname(S.appReady)} is installed and runs after a reload.`
+      : `Lodestone is current${vname(here) ? ` (${vname(here)})` : ""}.`;
+    const corpusLine = pack.status === "rejected" ? `No answer from the corpus origin (${pack.reason?.message}). Offline is fine; try again when connected.`
+      : corpusNewer ? `A newer corpus exists (${pack.value.remote.articles} articles, built ${new Date(pack.value.remote.built_at).toLocaleDateString()}).`
+      : "This device holds the current corpus.";
+    const reload = appNewer || !!S.appReady;
+    m.replaceChildren(el("p", {}, appLine), el("p", {}, corpusLine),
+      appNewer || corpusNewer
+        ? el("button", { class: "btn ghost", type: "button", onclick: () => updateLodestone(m, { corpus: corpusNewer, reload }) }, reload ? "Update and reload" : "Update now")
+        : reloadButton());
   };
   $("#setExport").onclick = async () => {
     const data = await store.exportAll();

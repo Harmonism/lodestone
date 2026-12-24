@@ -1153,7 +1153,10 @@ handle("download-app", async e => {
   try {
     return await wrap(async () => {
       appDownload = await updates.downloadApp(app.getPath("downloads"), { signal: dlCtrl.signal, onProgress: p => send(e, "progress", p) });
-      return { version: appDownload.version, file: path.basename(appDownload.path) };
+      // The corpus comes with the new version; without it the version still installs, with the corpus it ships.
+      let corpus = false;
+      try { corpus = await updates.corpusWithApp(p => send(e, "progress", p)); } catch (err) { console.warn("[corpus with app]", err.message); }
+      return { version: appDownload.version, file: path.basename(appDownload.path), corpus };
     });
   } finally { dlCtrl = null; }
 });
